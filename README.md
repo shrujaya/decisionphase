@@ -66,3 +66,18 @@ python scripts/export_compilergym.py --convert-only
 Existing files are left untouched by default. Pass `--force` to overwrite
 them. The exporter rejects benchmark payloads that are empty or are not LLVM
 bitcode rather than writing incorrectly named files.
+
+## Extracting AutoPhase features
+
+Run the combined exporter and feature extractor with:
+
+```sh
+python dataset/extract_autophase.py --dataset npb-v0 --limit 5
+```
+
+The script writes textual LLVM IR under `data/compiler_gym/llvm-ir/` and
+AutoPhase feature records to `data/compiler_gym/autophase.jsonl`. Each JSONL
+record contains the benchmark URI, its IR path, and the 56 named features from
+CompilerGym's `Autophase` observation. The feature vector uses the same feature
+order expected by `dataset/build_rows.py`. Omit `--dataset` to process all
+finite datasets; use `--skip-export` if the IR files have already been created.

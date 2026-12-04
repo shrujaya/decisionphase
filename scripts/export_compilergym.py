@@ -110,6 +110,40 @@ def load_compiler_gym():
     return compiler_gym
 
 
+def select_datasets(env, dataset_name: str, limit: Optional[int]):
+    if dataset_name in {"all", "*"}:
+        datasets = list(env.datasets)
+        if limit is None:
+            unbounded = [dataset for dataset in datasets if dataset.size == 0]
+            datasets = [dataset for dataset in datasets if dataset.size != 0]
+            if unbounded:
+                skipped_names = ", ".join(dataset.name for dataset in unbounded)
+                print(
+                    f"Skipping unbounded or unknown-size datasets "
+                    f"({skipped_names}); "
+                    "select one explicitly and pass --limit to export a sample.",
+                    file=sys.stderr,
+                )
+        return datasets
+
+    lookup_name = (
+        dataset_name if "://" in dataset_name else f"benchmark://{dataset_name}"
+    )
+    try:
+        datasets = [env.datasets[lookup_name]]
+    except LookupError as error:
+        available = ", ".join(dataset.name for dataset in env.datasets)
+        raise RuntimeError(
+            f"Unknown dataset {dataset_name!r}. Available datasets: {available}"
+        ) from error
+    if datasets[0].size == 0 and limit is None:
+        raise RuntimeError(
+            f"Dataset {datasets[0].name} has unknown or unbounded size; "
+            "pass --limit to export a finite sample."
+        )
+    return datasets
+
+
 def extract_dataset(
     dataset_name: str,
     output_dir: Path,
@@ -119,38 +153,7 @@ def extract_dataset(
     compiler_gym = load_compiler_gym()
 
     with compiler_gym.make("llvm-v0") as env:
-        if dataset_name in {"all", "*"}:
-            datasets = list(env.datasets)
-            if limit is None:
-                unbounded = [dataset for dataset in datasets if dataset.size == 0]
-                datasets = [dataset for dataset in datasets if dataset.size != 0]
-                if unbounded:
-                    skipped_names = ", ".join(dataset.name for dataset in unbounded)
-                    print(
-                        f"Skipping unbounded or unknown-size datasets "
-                        f"({skipped_names}); "
-                        "select one explicitly and pass --limit to export a sample.",
-                        file=sys.stderr,
-                    )
-        else:
-            lookup_name = (
-                dataset_name
-                if "://" in dataset_name
-                else f"benchmark://{dataset_name}"
-            )
-            try:
-                datasets = [env.datasets[lookup_name]]
-            except LookupError as error:
-                available = ", ".join(dataset.name for dataset in env.datasets)
-                raise RuntimeError(
-                    f"Unknown dataset {dataset_name!r}. Available datasets: {available}"
-                ) from error
-            if datasets[0].size == 0 and limit is None:
-                raise RuntimeError(
-                    f"Dataset {datasets[0].name} has unknown or unbounded size; "
-                    "pass --limit to export a finite sample."
-                )
-
+        datasets = select_datasets(env, dataset_name, limit)
         exported = 0
         for dataset in datasets:
             dataset_count = 0
