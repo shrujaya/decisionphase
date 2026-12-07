@@ -67,6 +67,26 @@ Existing files are left untouched by default. Pass `--force` to overwrite
 them. The exporter rejects benchmark payloads that are empty or are not LLVM
 bitcode rather than writing incorrectly named files.
 
+## Docker (GPU and CPU)
+
+The image bundles everything above: Python 3.8 with CompilerGym 0.2.5, `g++`
+(CompilerGym runs `c++` at import time), LLVM 17.0.6 tools (`llvm-dis-17`,
+`opt-17`, `llvm-as-17`, `llvm-link-17`) and a CUDA build of PyTorch. It needs
+Docker with the NVIDIA container runtime: Docker Desktop with the WSL 2
+backend on Windows, or the NVIDIA Container Toolkit on Linux.
+
+```sh
+docker compose build
+docker compose run --rm decisionphase
+```
+
+Inside the container the repository is mounted at `/workspace`, so exported
+data lands in `./data` on the host. Check the GPU with `nvidia-smi` or
+`python -c "import torch; print(torch.cuda.is_available())"`. All host CPUs
+are available by default; set `cpus` in `compose.yaml` to cap them. Without a
+GPU, drop the `deploy` section from `compose.yaml`. To build a smaller image
+without PyTorch, run `docker compose build --build-arg INSTALL_TORCH=0`.
+
 ## Extracting AutoPhase features
 
 Run the combined exporter and feature extractor with:

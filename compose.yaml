@@ -1,0 +1,26 @@
+services:
+  decisionphase:
+    build: .
+    image: decisionphase:latest
+    working_dir: /workspace
+    volumes:
+      # Live-edit the repo; exported IR and features land in ./data on the host.
+      - .:/workspace
+      # CompilerGym's downloaded datasets and service files survive container restarts.
+      - compiler-gym-data:/root/.local/share/compiler_gym
+    # CompilerGym and PyTorch data loaders use /dev/shm; Docker's 64 MB default is too small.
+    shm_size: "2gb"
+    stdin_open: true
+    tty: true
+    # All host CPUs are available by default. To cap them, uncomment:
+    # cpus: "8"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  compiler-gym-data:
