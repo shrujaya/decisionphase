@@ -1,0 +1,11 @@
+# Python 3.12 environment for training/train_decision.py (see the train target in Dockerfile).
+# Pinned to the versions tested with FastDecisionModel / DecisionTrainer.
+# PyTorch comes from the CUDA index uv selects with --torch-backend.
+unsloth==2026.12.4
+unsloth_zoo==2026.12.3
+torch==2.11.0
+transformers==5.17.0
+trl==1.15.0
+datasets==4.8.5
+bitsandbytes==0.50.2
+pytest

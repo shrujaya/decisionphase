@@ -1,5 +1,13 @@
 # decisionphase
 
+A fine-tuned decision model that picks LLVM optimization passes from a
+program's AutoPhase features and the passes already applied.
+
+New to the repository? Start with
+[docs/pipeline-notes.md](docs/pipeline-notes.md). It has a quick start, a map
+of the code, test results, open issues and suggested next steps. The fastest
+setup is Docker (see [Docker](#docker-gpu-and-cpu) below).
+
 ## Exporting CompilerGym LLVM datasets
 
 The exporter writes CompilerGym LLVM benchmark bitcode to
@@ -69,23 +77,44 @@ bitcode rather than writing incorrectly named files.
 
 ## Docker (GPU and CPU)
 
-The image bundles everything above: Python 3.8 with CompilerGym 0.2.5, `g++`
-(CompilerGym runs `c++` at import time), LLVM 17.0.6 tools (`llvm-dis-17`,
-`opt-17`, `llvm-as-17`, `llvm-link-17`) and a CUDA build of PyTorch. It needs
-Docker with the NVIDIA container runtime: Docker Desktop with the WSL 2
-backend on Windows, or the NVIDIA Container Toolkit on Linux.
+CompilerGym needs Python 3.8 and Unsloth needs a current Python, so the
+Dockerfile builds two images, run as two Compose services:
+
+- `data` (`decisionphase:data`): Python 3.8, CompilerGym 0.2.5, `g++`,
+  `libtinfo5` and LLVM 17.0.6 tools (`llvm-dis-17`, `opt-17`, `llvm-as-17`,
+  `llvm-link-17`). It runs everything under `scripts/` and `dataset/`, on CPU.
+- `train` (`decisionphase:train`): Python 3.12, Unsloth and CUDA PyTorch
+  (`training/requirements.txt`). It runs `training/train_decision.py` with the
+  GPU.
+
+Both mount the repository at `/workspace`, so generated data, models and code
+edits are shared with the host. You need Docker with the NVIDIA container
+runtime: Docker Desktop with the WSL 2 backend on Windows, or the NVIDIA
+Container Toolkit on Linux.
 
 ```sh
 docker compose build
-docker compose run --rm decisionphase
+# 1. Decision-model data (CPU)
+docker compose run --rm data python dataset/compiler_r1_trajectories.py --workers 8
+docker compose run --rm data python dataset/make_splits.py
+docker compose run --rm data python -m pytest dataset
+# 2. Training (GPU); facebook/llm-compiler-7b is gated, so export HF_TOKEN first
+docker compose run --rm train nvidia-smi
+docker compose run --rm train python training/train_decision.py \
+    --train data/compiler_r1/decision/train.jsonl \
+    --validation data/compiler_r1/decision/validation.jsonl \
+    --test data/compiler_r1/decision/test.jsonl \
+    --output data/models/decision
 ```
 
-Inside the container the repository is mounted at `/workspace`, so exported
-data lands in `./data` on the host. Check the GPU with `nvidia-smi` or
-`python -c "import torch; print(torch.cuda.is_available())"`. All host CPUs
-are available by default; set `cpus` in `compose.yaml` to cap them. Without a
-GPU, drop the `deploy` section from `compose.yaml`. To build a smaller image
-without PyTorch, run `docker compose build --build-arg INSTALL_TORCH=0`.
+`docker compose run --rm data` or `train` with no command opens a shell. All
+host CPUs are available by default; set `cpus` on a service in `compose.yaml`
+to cap them. CompilerGym datasets and Hugging Face models are cached in named
+volumes, so they download once. On a GPU with less than about 16 GB, try
+`--model unsloth/Qwen3.5-0.8B` first. Great Lakes has Apptainer instead of
+Docker: build there with
+`apptainer build train.sif docker-daemon://decisionphase:train`, or push the
+image to a registry and pull it.
 
 ## Extracting AutoPhase features
 
@@ -101,3 +130,38 @@ record contains the benchmark URI, its IR path, and the 56 named features from
 CompilerGym's `Autophase` observation. The feature vector uses the same feature
 order expected by `dataset/build_rows.py`. Omit `--dataset` to process all
 finite datasets; use `--skip-export` if the IR files have already been created.
+## Decision-model training data from Compiler-R1
+
+Two scripts turn Compiler-R1's 19,600 pass sequences
+(`examples/data_preprocess/Experiment_1_2.csv`, 30 passes each) into the
+`state` / `questions` / `gold` rows that `training/train_decision.py` reads.
+
+```sh
+python dataset/compiler_r1_trajectories.py --workers 8
+python dataset/make_splits.py
+```
+
+`compiler_r1_trajectories.py` downloads the CSV to `data/compiler_r1/` if it
+is missing, replays every sequence in CompilerGym and records the 56 AutoPhase
+features before the first pass and after each pass. It writes one program per
+line to `data/compiler_r1/trajectories.jsonl`, with failures in
+`trajectories.errors.jsonl`. Reruns resume where they stopped; pass
+`--overwrite` to start over, or `--datasets blas-v0 --limit 50` for a sample.
+Each record also stores `over_oz`, recomputed as
+`(Oz instructions - final instructions) / Oz instructions`.
+
+`make_splits.py` drops programs that end worse than `-Oz` (`--min-over-oz`),
+splits the rest 80/10/10 by program within each source dataset, and writes
+`train.jsonl`, `validation.jsonl`, `test.jsonl` and `stats.json` to
+`data/compiler_r1/decision/`. Each program gives 31 rows: one per pass, then a
+`stop` row. Use `--state-format raw` for JSON states instead of sentences.
+
+Pass names follow `dataset/pass_map.py`. The 79 LLVM 10 flags in Compiler-R1
+map onto the 75 LLVM 17 names in `build_rows.PASSES`, all checked with
+`opt-17 -passes=<name>`. Three are renamed (`functionattrs` to
+`function-attrs`, `early-cse-memssa` to `early-cse<memssa>`,
+`loop-guard-widening` to `guard-widening`). Four that LLVM 17 removed are
+replaced, and the replacement is also the pass that is run: `prune-eh` by
+`function-attrs`, `ipconstprop` by `ipsccp`, `loop-unswitch` by
+`simple-loop-unswitch`, and `die` by `dce`. The features come from
+CompilerGym's LLVM 10 environment, the same source as `extract_autophase.py`.

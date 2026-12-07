@@ -20,7 +20,9 @@ def parse_args():
     parser.add_argument("--validation", required=True)
     parser.add_argument("--test", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--max-seq-length", type=int, default=2048)
+    # Compiler-R1 rows are ~2.6-2.9k tokens once Unsloth formats them (Qwen tokenizer);
+    # anything shorter cuts off the end of the state, i.e. the pass history.
+    parser.add_argument("--max-seq-length", type=int, default=4096)
     parser.add_argument("--epochs", type=float, default=2.0)
     parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--grad-accum", type=int, default=8)
@@ -119,7 +121,7 @@ def main():
         num_train_epochs=args.epochs,
         learning_rate=args.learning_rate,
         lr_scheduler_type="cosine",
-        warmup_ratio=0.05,
+        warmup_steps=0.05,  # transformers 5 removed warmup_ratio; a float < 1 is a ratio
         weight_decay=0.01,
         bf16=use_bf16,
         fp16=not use_bf16,
