@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+import argparse
+import json
+import os
+import random
+import time
+from pathlib import Path
+
+import torch
+from datasets import load_dataset
+from transformers import TrainingArguments
+
+from unsloth import DecisionTrainer, FastDecisionModel
+
+
+def parse_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--model", default="facebook/llm-compiler-7b")
+    parser.add_argument("--train", required=True)
+    parser.add_argument("--validation", required=True)
+    parser.add_argument("--test", required=True)
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--max-seq-length", type=int, default=2048)
+    parser.add_argument("--epochs", type=float, default=2.0)
+    parser.add_argument("--batch-size", type=int, default=1)
+    parser.add_argument("--grad-accum", type=int, default=8)
+    parser.add_argument("--lora-r", type=int, default=16)
+    parser.add_argument("--learning-rate", type=float, default=2e-4)
+    parser.add_argument("--head-learning-rate", type=float, default=1e-4)
+    parser.add_argument("--seed", type=int, default=3407)
+    return parser.parse_args()
+
+
+def load_jsonl(path):
+    path = Path(path).expanduser().resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"Dataset file not found: {path}")
+    # Hugging Face Datasets parses each JSONL line into a row. Decision-model
+    # questions/gold may be dictionaries or JSON strings, both are supported.
+    return list(load_dataset("json", data_files=str(path), split="train"))
+
+
+def build_items(rows, tokenizer, model, label):
+    items, report = FastDecisionModel.build_dataset(rows, tokenizer, model)
+    print(
+        f"{label}: {len(rows)} source rows -> {len(items)} decision records; "
+        f"skipped {report.get('skipped', 'unknown')} / {report.get('total', 'unknown')} decisions",
+        flush=True,
+    )
+    if not items:
+        raise RuntimeError(f"No usable decision records were produced for {label}.")
+    return items
+
+
+def metrics_for(model, tokenizer, items):
+    result = FastDecisionModel.evaluate(model, tokenizer, items)
+    return {
+        key: float(result[key])
+        for key in ("accuracy", "ece", "record_accuracy")
+        if key in result
+    }
+
+
+def main():
+    args = parse_args()
+    started = time.time()
+    random.seed(args.seed)
+    torch.manual_seed(args.seed)
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("No CUDA GPU is visible. Submit this script as a GPU job.")
+
+    print(f"GPU: {torch.cuda.get_device_name(0)}", flush=True)
+    print(f"PyTorch: {torch.__version__}; CUDA: {torch.version.cuda}", flush=True)
+
+    output_dir = Path(args.output).expanduser().resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    model_kwargs = {
+        "decision_head": "clef",
+        "max_seq_length": args.max_seq_length,
+        "load_in_4bit": True,
+        "random_state": args.seed,
+    }
+    hf_token = os.environ.get("HF_TOKEN")
+    if hf_token:
+        model_kwargs["token"] = hf_token
+
+    print(f"Loading base model: {args.model}", flush=True)
+    model, tokenizer = FastDecisionModel.from_pretrained(args.model, **model_kwargs)
+
+    train_rows = load_jsonl(args.train)
+    validation_rows = load_jsonl(args.validation)
+    test_rows = load_jsonl(args.test)
+
+    train_items = build_items(train_rows, tokenizer, model, "train")
+    validation_items = build_items(validation_rows, tokenizer, model, "validation")
+    test_items = build_items(test_rows, tokenizer, model, "test")
+
+    print("Evaluating untrained decision head on test set...", flush=True)
+    baseline_metrics = metrics_for(model, tokenizer, test_items)
+    print(f"Baseline test metrics: {baseline_metrics}", flush=True)
+
+    #unsloth tutorial says this is highly recommended to use 4-bit qlora optimizations
+    model = FastDecisionModel.get_peft_model(
+        model,
+        r=args.lora_r,
+        lora_alpha=args.lora_r,
+        lora_dropout=0.0,
+        use_gradient_checkpointing="unsloth",
+        random_state=args.seed,
+    )
+
+    use_bf16 = torch.cuda.is_bf16_supported()
+    training_args = TrainingArguments(
+        output_dir=str(output_dir / "trainer_state"),
+        per_device_train_batch_size=args.batch_size,
+        gradient_accumulation_steps=args.grad_accum,
+        num_train_epochs=args.epochs,
+        learning_rate=args.learning_rate,
+        lr_scheduler_type="cosine",
+        warmup_ratio=0.05,
+        weight_decay=0.01,
+        bf16=use_bf16,
+        fp16=not use_bf16,
+        logging_steps=10,
+        save_strategy="epoch",
+        save_total_limit=2,
+        report_to="none",
+        seed=args.seed,
+        data_seed=args.seed,
+        remove_unused_columns=False,
+    )
+
+    trainer = DecisionTrainer(
+        model=model,
+        tokenizer=tokenizer,
+        train_dataset=train_items,
+        head_learning_rate=args.head_learning_rate,
+        args=training_args,
+    )
+
+    print("Starting fine-tuning...", flush=True)
+    train_result = trainer.train()
+
+    # Fit the decision probabilities using validation data only. Keep the test
+    # set untouched until the final evaluation below.
+    print("Calibrating decision probabilities on validation set...", flush=True)
+    calibration = FastDecisionModel.calibrate(model, tokenizer, validation_items)
+
+    print("Evaluating trained model on held-out test set...", flush=True)
+    final_test_metrics = metrics_for(model, tokenizer, test_items)
+
+    # Save the decision model (LoRA adapter + decision head) and tokenizer.
+    # This is smaller than exporting/merging a full 16-bit 7B checkpoint.
+    model.save_pretrained(str(output_dir / "decision_model"))
+    if hasattr(tokenizer, "save_pretrained"):
+        tokenizer.save_pretrained(str(output_dir / "decision_model"))
+
+    result = {
+        "base_model": args.model,
+        "train_source_rows": len(train_rows),
+        "validation_source_rows": len(validation_rows),
+        "test_source_rows": len(test_rows),
+        "train_decision_records": len(train_items),
+        "validation_decision_records": len(validation_items),
+        "test_decision_records": len(test_items),
+        "epochs": args.epochs,
+        "batch_size_per_gpu": args.batch_size,
+        "gradient_accumulation_steps": args.grad_accum,
+        "effective_batch_size_per_gpu": args.batch_size * args.grad_accum,
+        "lora_rank": args.lora_r,
+        "learning_rate": args.learning_rate,
+        "head_learning_rate": args.head_learning_rate,
+        "max_seq_length": args.max_seq_length,
+        "baseline_test": baseline_metrics,
+        "validation_calibration": {
+            key: float(value)
+            for key, value in calibration.items()
+            if isinstance(value, (int, float))
+        },
+        "final_test": final_test_metrics,
+        "train_runtime_seconds": float(train_result.metrics.get("train_runtime", 0.0)),
+        "global_steps": int(trainer.state.global_step),
+        "gpu": torch.cuda.get_device_name(0),
+        "output_dir": str(output_dir / "decision_model"),
+        "wall_time_minutes": round((time.time() - started) / 60.0, 2),
+    }
+
+    with open(output_dir / "metrics.json", "w", encoding="utf-8") as f:
+        json.dump(result, f, indent=2)
+
+    print(json.dumps(result, indent=2), flush=True)
+    print(f"Saved decision model to: {output_dir / 'decision_model'}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
