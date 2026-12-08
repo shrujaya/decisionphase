@@ -15,7 +15,7 @@ why, how it was tested, and what is still open, for whoever works on it next.
 You need Docker with NVIDIA GPU support: Docker Desktop with WSL 2 on Windows,
 or the NVIDIA Container Toolkit on Linux. Generated data is not in Git. Either
 download the prebuilt data (see "Prebuilt data" in the
-[README](../README.md#prebuilt-data-google-drive)) and unzip it into
+[README](../README.md#prebuilt-data)) and unzip it into
 `data/compiler_r1/`, or rebuild it, which takes about 35 minutes on 8 CPU
 cores:
 

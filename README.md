@@ -154,19 +154,18 @@ Two scripts turn Compiler-R1's 19,600 pass sequences
 (`examples/data_preprocess/Experiment_1_2.csv`, 30 passes each) into the
 `state` / `questions` / `gold` rows that `training/train_decision.py` reads.
 
-### Prebuilt data (Google Drive)
+### Prebuilt data
 
-The full output is in the shared
-**[Drive folder](https://drive.google.com/drive/folders/1TxCixAIE9fu8mDOwNEZw8ve6GViXYe_X)**
-(anyone with the link can view and download). The trajectories come from commit
+The full output is in the [Training dataset release](https://github.com/shrujaya/decisionphase/releases/tag/data-v1); the
+links below download the zips directly. The trajectories come from commit
 `a2a61bf` and the splits from commit **`68f8f81`**, which chooses programs by
 their LLVM 17 `OverOz`. Do not train on the older `a2a61bf` splits, which used
 LLVM 10. If `dataset/` changes after `68f8f81`, regenerate the data.
 
 | File | Size | Contents |
 |---|---|---|
-| `decisionphase-a2a61bf-trajectories.zip` | 6.8 MB (139 MB unzipped) | `trajectories.jsonl`: 19,600 programs |
-| `decisionphase-68f8f81-decision-splits.zip` | 40.9 MB (3.1 GB unzipped) | `decision/train.jsonl`, `validation.jsonl`, `test.jsonl`, `stats.json`: 417,973 / 52,204 / 52,204 rows |
+| [`decisionphase-a2a61bf-trajectories.zip`](https://github.com/shrujaya/decisionphase/releases/download/data-v1/decisionphase-a2a61bf-trajectories.zip) | 6.8 MB (139 MB unzipped) | `trajectories.jsonl`: 19,600 programs |
+| [`decisionphase-68f8f81-decision-splits.zip`](https://github.com/shrujaya/decisionphase/releases/download/data-v1/decisionphase-68f8f81-decision-splits.zip) | 40.9 MB (3.1 GB unzipped) | `decision/train.jsonl`, `validation.jsonl`, `test.jsonl`, `stats.json`: 417,973 / 52,204 / 52,204 rows |
 
 Unzip both into `data/compiler_r1/` so the scripts and the training command
 find them at their default paths:
