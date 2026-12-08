@@ -1,0 +1,47 @@
+services:
+  # CompilerGym + LLVM 17: export IR, extract AutoPhase features, build the decision-model data.
+  # All host CPUs are available by default; set `cpus: "8"` on a service to cap it.
+  data:
+    build:
+      context: .
+      target: data
+    image: decisionphase:data
+    working_dir: /workspace
+    volumes:
+      # Live-edit the repo; generated data lands in ./data on the host.
+      - .:/workspace
+      # CompilerGym's downloaded datasets survive container restarts.
+      - compiler-gym-data:/root/.local/share/compiler_gym
+    # CompilerGym keeps per-session files in /dev/shm; Docker's 64 MB default is too small.
+    shm_size: "2gb"
+    stdin_open: true
+    tty: true
+
+  # Unsloth decision-model training on the GPU.
+  train:
+    build:
+      context: .
+      target: train
+    image: decisionphase:train
+    working_dir: /workspace
+    environment:
+      # Needed for gated models such as facebook/llm-compiler-7b; set it in your shell or .env.
+      - HF_TOKEN
+    volumes:
+      - .:/workspace
+      # Downloaded Hugging Face models survive container restarts.
+      - hf-cache:/root/.cache/huggingface
+    shm_size: "8gb"
+    stdin_open: true
+    tty: true
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  compiler-gym-data:
+  hf-cache:

@@ -1,10 +1,18 @@
 # decisionphase
 
+A fine-tuned decision model that picks LLVM optimization passes from a
+program's AutoPhase features and the passes already applied.
+
+New to the repository? Start with
+[docs/pipeline-notes.md](docs/pipeline-notes.md). It has a quick start, a map
+of the code, test results, open issues and suggested next steps. The fastest
+setup is Docker (see [Docker](#docker-gpu-and-cpu) below).
+
 ## Exporting CompilerGym LLVM datasets
 
-The exporter writes CompilerGym LLVM benchmark bitcode to
-`data/compiler_gym/bitcode/` and the LLVM 17 textual IR produced from it to
-`data/compiler_gym/llvm-ir/`. Generated files are ignored by Git.
+The exporter writes CompilerGym LLVM benchmark bitcode to `bitcode/` and the
+LLVM 17 textual IR produced from it to `llvm-ir/`, under the selected output
+directory (the repository root by default).
 
 ### Prerequisites
 
@@ -43,21 +51,38 @@ python scripts/export_compilergym.py
 
 For example: `PYTHON=/path/to/python3.8 ./scripts/setup.sh`.
 
-By default, the script exports all finite datasets. Select one dataset or
-inspect available datasets with:
+To inspect the CompilerGym datasets available in the environment, run:
 
 ```sh
 python scripts/export_compilergym.py --list-datasets
-python scripts/export_compilergym.py --dataset npb-v0
 ```
 
-The default all-datasets export skips datasets with unknown or unbounded size
-(currently the `generator://` datasets). To export a finite sample from one,
-specify it with `--dataset` and a `--limit`, for example
-`--dataset generator://csmith-v0 --limit 5`. Finite datasets may also be very
-large; `--limit 5` processes at most five benchmarks from each selected
-dataset. To extract bitcode without converting it yet, use `--no-convert`.
-To convert previously extracted bitcode without starting CompilerGym, use:
+The exporter reads every `Filename` entry from
+`compiler-r1/Experiment_1_2.csv` by default. Supply another CSV with `--csv`;
+the input must contain paths in the form
+`train/<dataset>/<dataset>_<id>.ll`. These names are translated to CompilerGym
+benchmark URIs, including multi-part IDs such as `poj104-v1_50_62` becoming
+`benchmark://poj104-v1/50/62`. Output paths preserve the CSV hierarchy under
+`bitcode/` and `llvm-ir/`.
+
+After conversion, the exporter writes
+`compiler-r1/Experiment_1_2_llvm17.csv` by default. Its `Filename` values point
+to the converted files relative to the output directory (for example,
+`llvm-ir/train/poj104-v1/poj104-v1_50_62.ll`), and its `PassSequence` values
+use LLVM 17 pass-pipeline names instead of LLVM 10 flags. Override the new
+CSV's location with `--output-csv`. The script runs each translated sequence
+and `opt-17 -Oz`, counts instructions in their output, then sets `OverOz` to
+`(Oz instructions - sequence instructions) / Oz instructions`: positive means
+the sequence beats `-Oz`, negative means it is worse. Four rows are processed
+in parallel by default; change this with `--jobs`. `--no-convert` only extracts
+bitcode and does not write this translated CSV.
+
+If a combined pass sequence fails LLVM verification, the script retries its
+passes individually, warns about any failed pass, and records only successful
+passes in that row's `PassSequence`.
+
+To convert previously extracted bitcode and recompute the CSV without starting
+CompilerGym, use:
 
 ```sh
 python scripts/export_compilergym.py --convert-only
@@ -66,3 +91,126 @@ python scripts/export_compilergym.py --convert-only
 Existing files are left untouched by default. Pass `--force` to overwrite
 them. The exporter rejects benchmark payloads that are empty or are not LLVM
 bitcode rather than writing incorrectly named files.
+
+## Docker (GPU and CPU)
+
+CompilerGym needs Python 3.8 and Unsloth needs a current Python, so the
+Dockerfile builds two images, run as two Compose services:
+
+- `data` (`decisionphase:data`): Python 3.8, CompilerGym 0.2.5, `g++`,
+  `libtinfo5` and LLVM 17.0.6 tools (`llvm-dis-17`, `opt-17`, `llvm-as-17`,
+  `llvm-link-17`). It runs everything under `scripts/` and `dataset/`, on CPU.
+- `train` (`decisionphase:train`): Python 3.12, Unsloth and CUDA PyTorch
+  (`training/requirements.txt`). It runs `training/train_decision.py` with the
+  GPU.
+
+Both mount the repository at `/workspace`, so generated data, models and code
+edits are shared with the host. You need Docker with the NVIDIA container
+runtime: Docker Desktop with the WSL 2 backend on Windows, or the NVIDIA
+Container Toolkit on Linux.
+
+```sh
+docker compose build
+# 1. Decision-model data (CPU)
+docker compose run --rm data python dataset/compiler_r1_trajectories.py --workers 8
+docker compose run --rm data python dataset/make_splits.py
+docker compose run --rm data python -m pytest dataset
+# 2. Training (GPU); facebook/llm-compiler-7b is gated, so export HF_TOKEN first
+docker compose run --rm train nvidia-smi
+docker compose run --rm train python training/train_decision.py \
+    --train data/compiler_r1/decision/train.jsonl \
+    --validation data/compiler_r1/decision/validation.jsonl \
+    --test data/compiler_r1/decision/test.jsonl \
+    --output data/models/decision
+```
+
+`docker compose run --rm data` or `train` with no command opens a shell. All
+host CPUs are available by default; set `cpus` on a service in `compose.yaml`
+to cap them. CompilerGym datasets and Hugging Face models are cached in named
+volumes, so they download once. On a GPU with less than about 16 GB, try
+`--model unsloth/Qwen3.5-0.8B` first. Great Lakes has Apptainer instead of
+Docker: build there with
+`apptainer build train.sif docker-daemon://decisionphase:train`, or push the
+image to a registry and pull it.
+
+## Extracting AutoPhase features
+
+Run the combined exporter and feature extractor with:
+
+```sh
+python dataset/extract_autophase.py --dataset npb-v0 --limit 5
+```
+
+The script writes textual LLVM IR under `data/compiler_gym/llvm-ir/` and
+AutoPhase feature records to `data/compiler_gym/autophase.jsonl`. Each JSONL
+record contains the benchmark URI, its IR path, and the 56 named features from
+CompilerGym's `Autophase` observation. The feature vector uses the same feature
+order expected by `dataset/build_rows.py`. Omit `--dataset` to process all
+finite datasets; use `--skip-export` if the IR files have already been created.
+
+## Decision-model training data from Compiler-R1
+
+Two scripts turn Compiler-R1's 19,600 pass sequences
+(`examples/data_preprocess/Experiment_1_2.csv`, 30 passes each) into the
+`state` / `questions` / `gold` rows that `training/train_decision.py` reads.
+
+### Prebuilt data (Google Drive)
+
+The full output is in the shared
+**[Drive folder](https://drive.google.com/drive/folders/1TxCixAIE9fu8mDOwNEZw8ve6GViXYe_X)**
+(anyone with the link can view and download). The trajectories come from commit
+`a2a61bf` and the splits from commit **`68f8f81`**, which chooses programs by
+their LLVM 17 `OverOz`. Do not train on the older `a2a61bf` splits, which used
+LLVM 10. If `dataset/` changes after `68f8f81`, regenerate the data.
+
+| File | Size | Contents |
+|---|---|---|
+| `decisionphase-a2a61bf-trajectories.zip` | 6.8 MB (139 MB unzipped) | `trajectories.jsonl`: 19,600 programs |
+| `decisionphase-68f8f81-decision-splits.zip` | 40.9 MB (3.1 GB unzipped) | `decision/train.jsonl`, `validation.jsonl`, `test.jsonl`, `stats.json`: 417,973 / 52,204 / 52,204 rows |
+
+Unzip both into `data/compiler_r1/` so the scripts and the training command
+find them at their default paths:
+
+```sh
+unzip decisionphase-a2a61bf-trajectories.zip -d data/compiler_r1/
+unzip decisionphase-68f8f81-decision-splits.zip -d data/compiler_r1/
+```
+
+SHA-256 checksums:
+`8341c2f2eb480a403f70e17041655c198347df3f06d42ecfa40a0305a24fd465` (trajectories),
+`1f5fe1518211caf278b3b284a8e139504ca953a016d05c87f6e6b64bd9064009` (decision splits).
+
+### Regenerating the data
+
+```sh
+python dataset/compiler_r1_trajectories.py --workers 8
+python dataset/make_splits.py
+```
+
+`compiler_r1_trajectories.py` reads `compiler-r1/Experiment_1_2.csv`, replays
+every sequence in CompilerGym and records the 56 AutoPhase
+features before the first pass and after each pass. It writes one program per
+line to `data/compiler_r1/trajectories.jsonl`, with failures in
+`trajectories.errors.jsonl`. Reruns resume where they stopped; pass
+`--overwrite` to start over, or `--datasets blas-v0 --limit 50` for a sample.
+Each record also stores `over_oz`, recomputed on LLVM 10 as
+`(Oz instructions - final instructions) / Oz instructions`.
+
+`make_splits.py` drops programs that end worse than `-Oz` on LLVM 17
+(`--min-over-oz`), using `OverOz` from `compiler-r1/Experiment_1_2_llvm17.csv`
+rather than the LLVM 10 `over_oz`. It also drops any program with a pass that
+`opt-17` could not run. It splits the rest 80/10/10 by program within each
+source dataset, and writes
+`train.jsonl`, `validation.jsonl`, `test.jsonl` and `stats.json` to
+`data/compiler_r1/decision/`. Each program gives 31 rows: one per pass, then a
+`stop` row. Use `--state-format raw` for JSON states instead of sentences.
+
+Pass names follow `dataset/pass_map.py`. The 79 LLVM 10 flags in Compiler-R1
+map onto the 75 LLVM 17 names in `build_rows.PASSES`, all checked with
+`opt-17 -passes=<name>`. Three are renamed (`functionattrs` to
+`function-attrs`, `early-cse-memssa` to `early-cse<memssa>`,
+`loop-guard-widening` to `guard-widening`). Four that LLVM 17 removed are
+replaced, and the replacement is also the pass that is run: `prune-eh` by
+`function-attrs`, `ipconstprop` by `ipsccp`, `loop-unswitch` by
+`simple-loop-unswitch`, and `die` by `dce`. The features come from
+CompilerGym's LLVM 10 environment, the same source as `extract_autophase.py`.

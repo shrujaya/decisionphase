@@ -1,6 +1,7 @@
 """Tests for build_rows.py. Run with: python -m pytest dataset"""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -8,6 +9,7 @@ from build_rows import (
     FEATURE_NAMES, PASSES, TASK_LINE, build_questions, build_rows, describe_history,
     describe_program, to_feature_dict,
 )
+from extract_autophase import feature_record
 
 
 def fake(**counts):
@@ -28,6 +30,17 @@ def test_feature_adapter():
     for bad in (as_list[:-1], {**as_dict, "Extra": 1}, as_list[:-1] + [1.5], as_list[:-1] + [-1]):
         with pytest.raises(ValueError):
             to_feature_dict(bad)
+
+
+def test_autophase_record():
+    class Observation:
+        def tolist(self):
+            return list(range(56))
+
+    record = feature_record("benchmark://test/program", Path("test.ll"), Observation())
+    assert record["program"] == "benchmark://test/program"
+    assert record["ir_path"] == "test.ll"
+    assert record["features"] == dict(zip(FEATURE_NAMES, range(56)))
 
 
 def test_program_summary():
