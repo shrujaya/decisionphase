@@ -4,27 +4,46 @@
 from __future__ import annotations
 
 import argparse
+import ast
+import csv
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Optional
-from urllib.parse import quote
+from pathlib import PurePosixPath
+from typing import Iterator
 
 
-DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parents[1] / "data" / "compiler_gym"
+DEFAULT_OUTPUT_DIR = Path(__file__).resolve().parents[1]
+DEFAULT_CSV = Path(__file__).resolve().parents[1] / "compiler-r1" / "Experiment_1_2.csv"
 BITCODE_MAGIC = (b"BC\xc0\xde", b"\xde\xc0\x17\x0b")
+LLVM17_PASS_RENAMES = {
+    "die": "dce",
+    "early-cse-memssa": "early-cse<memssa>",
+    "functionattrs": "function-attrs",
+    "ipconstprop": "ipsccp",
+    "licm": "loop-mssa(licm)",
+    "loop-guard-widening": "guard-widening",
+    "loop-unswitch": "simple-loop-unswitch",
+    "prune-eh": "function-attrs",
+}
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--dataset",
-        default="all",
+        "--csv",
+        type=Path,
+        default=DEFAULT_CSV,
+        help=f"CSV containing a Filename column (default: {DEFAULT_CSV})",
+    )
+    parser.add_argument(
+        "--output-csv",
+        type=Path,
         help=(
-            "CompilerGym dataset name (default: all finite datasets); "
-            "use --list-datasets to see options"
+            "Path for the translated CSV (default: beside --csv with "
+            "_llvm17 appended to its name)"
         ),
     )
     parser.add_argument(
@@ -32,11 +51,6 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=DEFAULT_OUTPUT_DIR,
         help=f"Output root (default: {DEFAULT_OUTPUT_DIR})",
-    )
-    parser.add_argument(
-        "--limit",
-        type=int,
-        help="Maximum number of benchmarks to export, useful for a small trial run",
     )
     parser.add_argument(
         "--list-datasets",
@@ -59,11 +73,140 @@ def parse_args() -> argparse.Namespace:
         help="Overwrite existing output files",
     )
     args = parser.parse_args()
-    if args.limit is not None and args.limit < 1:
-        parser.error("--limit must be at least 1")
+    if args.output_csv is None:
+        args.output_csv = args.csv.with_name(f"{args.csv.stem}_llvm17.csv")
     if args.convert_only and args.no_convert:
         parser.error("--convert-only and --no-convert cannot be used together")
     return args
+
+
+def benchmark_from_filename(filename: str) -> tuple[Path, str]:
+    """Translate a CSV Filename path to its CompilerGym benchmark URI."""
+    relative_path = PurePosixPath(filename)
+    if (
+        relative_path.is_absolute()
+        or ".." in relative_path.parts
+        or len(relative_path.parts) != 3
+        or relative_path.parts[0] != "train"
+    ):
+        raise ValueError(
+            f"Filename must match 'train/<dataset>/<dataset>_<id>.ll': {filename!r}"
+        )
+
+    dataset_name = relative_path.parts[1]
+    prefix = f"{dataset_name}_"
+    if relative_path.suffix != ".ll" or not relative_path.stem.startswith(prefix):
+        raise ValueError(
+            f"Filename must match 'train/<dataset>/<dataset>_<id>.ll': {filename!r}"
+        )
+
+    benchmark_id = relative_path.stem[len(prefix) :]
+    if not benchmark_id or any(not part for part in benchmark_id.split("_")):
+        raise ValueError(f"Filename has no benchmark ID: {filename!r}")
+
+    benchmark_path = "/".join(benchmark_id.split("_"))
+    benchmark_uri = f"benchmark://{dataset_name}/{benchmark_path}"
+    return Path(*relative_path.parts), benchmark_uri
+
+
+def csv_benchmarks(csv_path: Path) -> Iterator[tuple[Path, str, int]]:
+    with csv_path.open(newline="", encoding="utf-8-sig") as file:
+        reader = csv.DictReader(file)
+        if not reader.fieldnames or "Filename" not in reader.fieldnames:
+            raise RuntimeError(f"CSV must contain a 'Filename' column: {csv_path}")
+
+        for row_number, row in enumerate(reader, start=2):
+            filename = (row.get("Filename") or "").strip()
+            if not filename:
+                raise RuntimeError(
+                    f"Missing Filename at row {row_number} of {csv_path}"
+                )
+            try:
+                relative_path, benchmark_uri = benchmark_from_filename(filename)
+            except ValueError as error:
+                raise RuntimeError(
+                    f"Invalid Filename at row {row_number} of {csv_path}: {error}"
+                ) from error
+            yield relative_path, benchmark_uri, row_number
+
+
+def translate_pass_sequence(value: str, row_number: int) -> str:
+    try:
+        passes = ast.literal_eval(value)
+    except (SyntaxError, ValueError) as error:
+        raise RuntimeError(
+            f"Invalid PassSequence at row {row_number}: {error}"
+        ) from error
+
+    if not isinstance(passes, list) or not all(
+        isinstance(pass_name, str) for pass_name in passes
+    ):
+        raise RuntimeError(
+            f"PassSequence at row {row_number} must be a list of pass names"
+        )
+
+    translated = []
+    for pass_name in passes:
+        if pass_name.startswith("--"):
+            pass_name = pass_name[2:]
+        elif pass_name.startswith("-"):
+            pass_name = pass_name[1:]
+        translated.append(LLVM17_PASS_RENAMES.get(pass_name, pass_name))
+    return repr(translated)
+
+
+def write_llvm17_csv(
+    source_csv: Path,
+    output_csv: Path,
+    output_dir: Path,
+) -> int:
+    if source_csv.resolve() == output_csv.resolve():
+        raise RuntimeError("The translated CSV cannot overwrite the input CSV")
+
+    with source_csv.open(newline="", encoding="utf-8-sig") as file:
+        reader = csv.DictReader(file)
+        if not reader.fieldnames or not {"Filename", "PassSequence"}.issubset(
+            reader.fieldnames
+        ):
+            raise RuntimeError(
+                f"CSV must contain 'Filename' and 'PassSequence' columns: {source_csv}"
+            )
+
+        rows = []
+        for row_number, row in enumerate(reader, start=2):
+            filename = (row.get("Filename") or "").strip()
+            if not filename:
+                raise RuntimeError(
+                    f"Missing Filename at row {row_number} of {source_csv}"
+                )
+            try:
+                relative_path, _ = benchmark_from_filename(filename)
+            except ValueError as error:
+                raise RuntimeError(
+                    f"Invalid Filename at row {row_number} of {source_csv}: {error}"
+                ) from error
+
+            ir_relative_path = Path("llvm-ir") / relative_path
+            ir_path = output_dir / ir_relative_path
+            if not ir_path.is_file():
+                raise RuntimeError(
+                    f"Converted IR is missing for CSV row {row_number}: {ir_path}"
+                )
+
+            row["Filename"] = ir_relative_path.as_posix()
+            row["PassSequence"] = translate_pass_sequence(
+                row.get("PassSequence") or "", row_number
+            )
+            rows.append(row)
+
+    output_csv.parent.mkdir(parents=True, exist_ok=True)
+    with output_csv.open("w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=reader.fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    print(f"Wrote {len(rows)} translated rows to {output_csv}")
+    return len(rows)
 
 
 def require_llvm_dis() -> str:
@@ -88,18 +231,6 @@ def require_llvm_dis() -> str:
     return executable
 
 
-def output_path(root: Path, dataset_name: str, benchmark_uri: str, suffix: str) -> Path:
-    prefix = "benchmark://"
-    dataset = (
-        dataset_name[len(prefix) :]
-        if dataset_name.startswith(prefix)
-        else dataset_name
-    )
-    safe_dataset = quote(dataset, safe="-_.")
-    safe_uri = quote(benchmark_uri, safe="")
-    return root / safe_dataset / f"{safe_uri}.{suffix}"
-
-
 def load_compiler_gym():
     try:
         import compiler_gym
@@ -110,78 +241,58 @@ def load_compiler_gym():
     return compiler_gym
 
 
-def extract_dataset(
-    dataset_name: str,
+def extract_csv(
+    csv_path: Path,
     output_dir: Path,
-    limit: Optional[int],
     force: bool,
 ) -> int:
     compiler_gym = load_compiler_gym()
 
     with compiler_gym.make("llvm-v0") as env:
-        if dataset_name in {"all", "*"}:
-            datasets = list(env.datasets)
-            if limit is None:
-                unbounded = [dataset for dataset in datasets if dataset.size == 0]
-                datasets = [dataset for dataset in datasets if dataset.size != 0]
-                if unbounded:
-                    skipped_names = ", ".join(dataset.name for dataset in unbounded)
-                    print(
-                        f"Skipping unbounded or unknown-size datasets "
-                        f"({skipped_names}); "
-                        "select one explicitly and pass --limit to export a sample.",
-                        file=sys.stderr,
-                    )
-        else:
-            lookup_name = (
-                dataset_name
-                if "://" in dataset_name
-                else f"benchmark://{dataset_name}"
-            )
-            try:
-                datasets = [env.datasets[lookup_name]]
-            except LookupError as error:
-                available = ", ".join(dataset.name for dataset in env.datasets)
-                raise RuntimeError(
-                    f"Unknown dataset {dataset_name!r}. Available datasets: {available}"
-                ) from error
-            if datasets[0].size == 0 and limit is None:
-                raise RuntimeError(
-                    f"Dataset {datasets[0].name} has unknown or unbounded size; "
-                    "pass --limit to export a finite sample."
-                )
-
+        datasets = {}
+        processed = 0
         exported = 0
-        for dataset in datasets:
-            dataset_count = 0
-            for benchmark in dataset.benchmarks():
-                if limit is not None and dataset_count >= limit:
-                    break
+        for relative_path, uri, row_number in csv_benchmarks(csv_path):
+            destination = (
+                output_dir / "bitcode" / relative_path.with_suffix(".bc")
+            )
+            if destination.exists() and not force:
+                print(f"Skipping existing {destination}")
+                processed += 1
+                continue
 
-                uri = str(benchmark.uri)
-                destination = output_path(
-                    output_dir / "bitcode", dataset.name, uri, "bc"
-                )
-                if destination.exists() and not force:
-                    print(f"Skipping existing {destination}")
-                    dataset_count += 1
-                    continue
-
-                contents = benchmark.proto.program.contents
-                if not contents:
-                    raise RuntimeError(f"Benchmark has no embedded program data: {uri}")
-                if not contents.startswith(BITCODE_MAGIC):
+            dataset_name = relative_path.parts[1]
+            lookup_name = f"benchmark://{dataset_name}"
+            if lookup_name not in datasets:
+                try:
+                    datasets[lookup_name] = env.datasets[lookup_name]
+                except LookupError as error:
                     raise RuntimeError(
-                        f"Benchmark is not LLVM bitcode and cannot be saved as .bc: {uri}"
-                    )
+                        f"Unknown dataset {dataset_name!r} at CSV row {row_number}"
+                    ) from error
 
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                destination.write_bytes(contents)
-                print(f"Extracted {uri} -> {destination}")
-                dataset_count += 1
-                exported += 1
+            try:
+                benchmark = datasets[lookup_name].benchmark(uri)
+            except LookupError as error:
+                raise RuntimeError(
+                    f"Unable to find benchmark {uri!r} from CSV row {row_number}"
+                ) from error
 
-            print(f"{dataset.name}: {dataset_count} benchmark(s) processed")
+            contents = benchmark.proto.program.contents
+            if not contents:
+                raise RuntimeError(f"Benchmark has no embedded program data: {uri}")
+            if not contents.startswith(BITCODE_MAGIC):
+                raise RuntimeError(
+                    f"Benchmark is not LLVM bitcode and cannot be saved as .bc: {uri}"
+                )
+
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(contents)
+            print(f"Extracted {uri} -> {destination}")
+            processed += 1
+            exported += 1
+
+        print(f"{processed} benchmark(s) processed; {exported} extracted")
 
     return exported
 
@@ -221,12 +332,13 @@ def main() -> int:
             return 0
 
         if not args.convert_only:
-            extract_dataset(args.dataset, args.output_dir, args.limit, args.force)
+            extract_csv(args.csv, args.output_dir, args.force)
 
         if not args.no_convert:
             llvm_dis = require_llvm_dis()
             convert_bitcode(args.output_dir, llvm_dis, args.force)
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+            write_llvm17_csv(args.csv, args.output_csv, args.output_dir)
+    except (OSError, RuntimeError, LookupError, subprocess.CalledProcessError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     return 0
