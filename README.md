@@ -62,9 +62,16 @@ After conversion, the exporter writes
 to the converted files relative to the output directory (for example,
 `llvm-ir/train/poj104-v1/poj104-v1_50_62.ll`), and its `PassSequence` values
 use LLVM 17 pass-pipeline names instead of LLVM 10 flags. Override the new
-CSV's location with `--output-csv`. `--no-convert` only extracts bitcode and
-does not write this translated CSV. To convert previously extracted bitcode
-and write the CSV without starting CompilerGym, use:
+CSV's location with `--output-csv`. The script runs each translated sequence
+and `opt-17 -Oz`, counts instructions in their output, then sets `OverOz` to
+the fractional excess over `-Oz`, floored at zero. Four rows are processed in
+parallel by default; change this with `--jobs`. `--no-convert` only extracts
+bitcode and does not write this translated CSV. To convert previously
+extracted bitcode and recompute the CSV without starting CompilerGym, use:
+
+If a combined pass sequence fails LLVM verification, the script retries its
+passes individually, warns about any failed pass, and records only successful
+passes in that row's `PassSequence`.
 
 ```sh
 python scripts/export_compilergym.py --convert-only

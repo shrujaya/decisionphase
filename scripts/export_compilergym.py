@@ -10,8 +10,10 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from pathlib import PurePosixPath
+from tempfile import TemporaryDirectory
 from typing import Iterator
 
 
@@ -28,6 +30,39 @@ LLVM17_PASS_RENAMES = {
     "loop-unswitch": "simple-loop-unswitch",
     "prune-eh": "function-attrs",
 }
+LLVM17_MODULE_PASSES = {
+    "deadargelim",
+    "elim-avail-extern",
+    "globaldce",
+    "globalopt",
+    "hotcoldsplit",
+    "inferattrs",
+    "ipsccp",
+    "mergefunc",
+    "strip",
+    "strip-nondebug",
+}
+LLVM17_CGSCC_PASSES = {"function-attrs", "inline"}
+LLVM17_LOOP_PASSES = {
+    "guard-widening",
+    "indvars",
+    "loop-deletion",
+    "loop-idiom",
+    "loop-instsimplify",
+    "loop-interchange",
+    "loop-predication",
+    "loop-reduce",
+    "loop-reroll",
+    "loop-rotate",
+    "loop-simplifycfg",
+    "loop-unroll-and-jam",
+    "loop-versioning-licm",
+    "simple-loop-unswitch",
+}
+
+
+class OptExecutionError(RuntimeError):
+    pass
 
 
 def parse_args() -> argparse.Namespace:
@@ -45,6 +80,12 @@ def parse_args() -> argparse.Namespace:
             "Path for the translated CSV (default: beside --csv with "
             "_llvm17 appended to its name)"
         ),
+    )
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        default=4,
+        help="Number of parallel opt-17 jobs when recomputing labels (default: 4)",
     )
     parser.add_argument(
         "--output-dir",
@@ -75,6 +116,8 @@ def parse_args() -> argparse.Namespace:
     args = parser.parse_args()
     if args.output_csv is None:
         args.output_csv = args.csv.with_name(f"{args.csv.stem}_llvm17.csv")
+    if args.jobs < 1:
+        parser.error("--jobs must be at least 1")
     if args.convert_only and args.no_convert:
         parser.error("--convert-only and --no-convert cannot be used together")
     return args
@@ -155,24 +198,130 @@ def translate_pass_sequence(value: str, row_number: int) -> str:
     return repr(translated)
 
 
+def llvm17_pass_pipeline(pass_names: list[str]) -> str:
+    pipeline = []
+    for pass_name in pass_names:
+        if pass_name in LLVM17_MODULE_PASSES:
+            pipeline.append(pass_name)
+        elif pass_name in LLVM17_CGSCC_PASSES:
+            pipeline.append(f"cgscc({pass_name})")
+        elif pass_name == "loop-mssa(licm)":
+            pipeline.append(f"function({pass_name})")
+        elif pass_name in LLVM17_LOOP_PASSES:
+            pipeline.append(f"function(loop({pass_name}))")
+        else:
+            pipeline.append(f"function({pass_name})")
+    return ",".join(pipeline)
+
+
+def count_ir_instructions(ir_text: str) -> int:
+    count = 0
+    in_function = False
+    for line in ir_text.splitlines():
+        if line.startswith("define "):
+            in_function = True
+            continue
+        if not in_function:
+            continue
+        if line.strip() == "}":
+            in_function = False
+            continue
+        if not line.startswith("  ") or line.startswith("   "):
+            continue
+
+        statement = line[2:].split(";", 1)[0].strip()
+        if statement and not statement.startswith("]") and not statement.endswith(":"):
+            count += 1
+    return count
+
+
+def run_opt_and_count(
+    opt: str,
+    ir_path: Path,
+    row_number: int,
+    pipeline: str | None,
+) -> int:
+    command = [opt]
+    if pipeline is None:
+        command.append("-Oz")
+    elif pipeline:
+        command.append(f"-passes={pipeline},verify")
+    else:
+        command.append("-passes=verify")
+    command.extend(["-S", "-o", "-", str(ir_path)])
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode:
+        operation = "opt -Oz" if pipeline is None else f"opt -passes={pipeline}"
+        detail = (result.stderr or result.stdout).strip()
+        raise OptExecutionError(
+            f"{operation} failed for CSV row {row_number} ({ir_path}): {detail}"
+        )
+    return count_ir_instructions(result.stdout)
+
+
+def run_sequence_individually(
+    opt: str,
+    ir_path: Path,
+    row_number: int,
+    pass_names: list[str],
+) -> tuple[int, list[str]]:
+    current_ir = ir_path
+    executed_passes = []
+    with TemporaryDirectory(prefix="llvm17-pass-sequence-") as directory:
+        for index, pass_name in enumerate(pass_names):
+            output_ir = Path(directory) / f"pass-{index}.ll"
+            pipeline = llvm17_pass_pipeline([pass_name])
+            command = [
+                opt,
+                f"-passes={pipeline},verify",
+                "-S",
+                "-o",
+                str(output_ir),
+                str(current_ir),
+            ]
+            result = subprocess.run(command, capture_output=True, text=True)
+            if result.returncode:
+                detail = " | ".join(
+                    (result.stderr or result.stdout).strip().splitlines()[:3]
+                )
+                print(
+                    f"warning: skipping LLVM 17 pass {pass_name!r} at CSV row "
+                    f"{row_number}: {detail[:500]}",
+                    file=sys.stderr,
+                )
+                continue
+            current_ir = output_ir
+            executed_passes.append(pass_name)
+
+        return count_ir_instructions(current_ir.read_text()), executed_passes
+
+
+def over_oz(sequence_count: int, oz_count: int, row_number: int) -> float:
+    if oz_count == 0:
+        raise RuntimeError(f"opt -Oz produced zero instructions at CSV row {row_number}")
+    return (oz_count - sequence_count) / oz_count
+
+
 def write_llvm17_csv(
     source_csv: Path,
     output_csv: Path,
     output_dir: Path,
+    opt: str,
+    jobs: int = 1,
 ) -> int:
     if source_csv.resolve() == output_csv.resolve():
         raise RuntimeError("The translated CSV cannot overwrite the input CSV")
 
     with source_csv.open(newline="", encoding="utf-8-sig") as file:
         reader = csv.DictReader(file)
-        if not reader.fieldnames or not {"Filename", "PassSequence"}.issubset(
-            reader.fieldnames
-        ):
+        required_columns = {"Filename", "PassSequence", "OverOz"}
+        if not reader.fieldnames or not required_columns.issubset(reader.fieldnames):
             raise RuntimeError(
-                f"CSV must contain 'Filename' and 'PassSequence' columns: {source_csv}"
+                f"CSV must contain 'Filename', 'PassSequence', and 'OverOz' "
+                f"columns: {source_csv}"
             )
 
-        rows = []
+        tasks = []
         for row_number, row in enumerate(reader, start=2):
             filename = (row.get("Filename") or "").strip()
             if not filename:
@@ -194,19 +343,69 @@ def write_llvm17_csv(
                 )
 
             row["Filename"] = ir_relative_path.as_posix()
-            row["PassSequence"] = translate_pass_sequence(
+            sequence = translate_pass_sequence(
                 row.get("PassSequence") or "", row_number
             )
+            pass_names = ast.literal_eval(sequence)
+            row["PassSequence"] = sequence
+            tasks.append((row_number, row, ir_path, pass_names))
+
+        fieldnames = reader.fieldnames
+    rows = []
+    with ThreadPoolExecutor(max_workers=jobs) as executor:
+        results = executor.map(
+            lambda task: _recompute_row(opt, task),
+            tasks,
+        )
+        for index, row in enumerate(results, start=1):
             rows.append(row)
+            if index % 500 == 0:
+                print(f"Recomputed OverOz for {index}/{len(tasks)} rows")
 
     output_csv.parent.mkdir(parents=True, exist_ok=True)
     with output_csv.open("w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=reader.fieldnames)
+        writer = csv.DictWriter(file, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 
     print(f"Wrote {len(rows)} translated rows to {output_csv}")
     return len(rows)
+
+
+def _recompute_row(opt: str, task: tuple[int, dict, Path, list[str]]) -> dict:
+    row_number, row, ir_path, pass_names = task
+    pipeline = llvm17_pass_pipeline(pass_names)
+    try:
+        sequence_count = run_opt_and_count(opt, ir_path, row_number, pipeline)
+    except OptExecutionError:
+        sequence_count, executed_passes = run_sequence_individually(
+            opt, ir_path, row_number, pass_names
+        )
+        row["PassSequence"] = repr(executed_passes)
+
+    oz_count = run_opt_and_count(opt, ir_path, row_number, None)
+    row["OverOz"] = str(over_oz(sequence_count, oz_count, row_number))
+    return row
+
+
+def require_llvm_opt() -> str:
+    executable = shutil.which("opt-17")
+    if executable is None:
+        raise RuntimeError("opt-17 was not found on PATH. Install LLVM 17 and retry.")
+
+    result = subprocess.run(
+        [executable, "--version"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    match = re.search(r"\bLLVM version\s+(\d+)", result.stdout + result.stderr)
+    if not match or match.group(1) != "17":
+        version_output = (result.stdout + result.stderr).strip()
+        raise RuntimeError(
+            f"Expected opt-17 to report LLVM version 17; got: {version_output}"
+        )
+    return executable
 
 
 def require_llvm_dis() -> str:
@@ -336,8 +535,11 @@ def main() -> int:
 
         if not args.no_convert:
             llvm_dis = require_llvm_dis()
+            llvm_opt = require_llvm_opt()
             convert_bitcode(args.output_dir, llvm_dis, args.force)
-            write_llvm17_csv(args.csv, args.output_csv, args.output_dir)
+            write_llvm17_csv(
+                args.csv, args.output_csv, args.output_dir, llvm_opt, args.jobs
+            )
     except (OSError, RuntimeError, LookupError, subprocess.CalledProcessError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
