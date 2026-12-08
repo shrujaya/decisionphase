@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Optional
+from urllib.parse import quote
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -63,6 +64,97 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
+def benchmark_path(root: Path, dataset_name: str, benchmark_uri: str, suffix: str) -> Path:
+    prefix = "benchmark://"
+    dataset = (
+        dataset_name[len(prefix) :]
+        if dataset_name.startswith(prefix)
+        else dataset_name
+    )
+    safe_dataset = quote(dataset, safe="-_.")
+    safe_uri = quote(benchmark_uri, safe="")
+    return root / safe_dataset / f"{safe_uri}.{suffix}"
+
+
+def select_datasets(env, dataset_name: str, limit: Optional[int]):
+    if dataset_name in {"all", "*"}:
+        datasets = list(env.datasets)
+        if limit is None:
+            unbounded = [dataset for dataset in datasets if dataset.size == 0]
+            datasets = [dataset for dataset in datasets if dataset.size != 0]
+            if unbounded:
+                skipped_names = ", ".join(dataset.name for dataset in unbounded)
+                print(
+                    f"Skipping unbounded or unknown-size datasets "
+                    f"({skipped_names}); "
+                    "select one explicitly and pass --limit to export a sample.",
+                    file=sys.stderr,
+                )
+        return datasets
+
+    lookup_name = (
+        dataset_name if "://" in dataset_name else f"benchmark://{dataset_name}"
+    )
+    try:
+        datasets = [env.datasets[lookup_name]]
+    except LookupError as error:
+        available = ", ".join(dataset.name for dataset in env.datasets)
+        raise RuntimeError(
+            f"Unknown dataset {dataset_name!r}. Available datasets: {available}"
+        ) from error
+    if datasets[0].size == 0 and limit is None:
+        raise RuntimeError(
+            f"Dataset {datasets[0].name} has unknown or unbounded size; "
+            "pass --limit to export a finite sample."
+        )
+    return datasets
+
+
+def extract_dataset(
+    dataset_name: str,
+    output_dir: Path,
+    limit: Optional[int],
+    force: bool,
+) -> int:
+    compiler_gym = export_compilergym.load_compiler_gym()
+
+    with compiler_gym.make("llvm-v0") as env:
+        datasets = select_datasets(env, dataset_name, limit)
+        exported = 0
+        for dataset in datasets:
+            dataset_count = 0
+            for benchmark in dataset.benchmarks():
+                if limit is not None and dataset_count >= limit:
+                    break
+
+                uri = str(benchmark.uri)
+                destination = benchmark_path(
+                    output_dir / "bitcode", dataset.name, uri, "bc"
+                )
+                if destination.exists() and not force:
+                    print(f"Skipping existing {destination}")
+                    dataset_count += 1
+                    continue
+
+                contents = benchmark.proto.program.contents
+                if not contents:
+                    raise RuntimeError(f"Benchmark has no embedded program data: {uri}")
+                if not contents.startswith(export_compilergym.BITCODE_MAGIC):
+                    raise RuntimeError(
+                        f"Benchmark is not LLVM bitcode and cannot be saved as .bc: {uri}"
+                    )
+
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_bytes(contents)
+                print(f"Extracted {uri} -> {destination}")
+                dataset_count += 1
+                exported += 1
+
+            print(f"{dataset.name}: {dataset_count} benchmark(s) processed")
+
+    return exported
+
+
 def feature_record(benchmark_uri: str, ir_path: Path, raw_features) -> dict:
     if hasattr(raw_features, "tolist"):
         raw_features = raw_features.tolist()
@@ -85,7 +177,7 @@ def extract_features(
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     with compiler_gym.make("llvm-v0") as env, output_path.open("w") as output:
-        datasets = export_compilergym.select_datasets(env, dataset_name, limit)
+        datasets = select_datasets(env, dataset_name, limit)
         for dataset in datasets:
             dataset_count = 0
             for benchmark in dataset.benchmarks():
@@ -93,7 +185,7 @@ def extract_features(
                     break
 
                 uri = str(benchmark.uri)
-                ir_path = export_compilergym.output_path(
+                ir_path = benchmark_path(
                     output_dir / "llvm-ir", dataset.name, uri, "ll"
                 )
                 if not ir_path.is_file():
@@ -117,9 +209,7 @@ def main() -> int:
     args = parse_args()
     try:
         if not args.skip_export:
-            export_compilergym.extract_dataset(
-                args.dataset, args.output_dir, args.limit, args.force
-            )
+            extract_dataset(args.dataset, args.output_dir, args.limit, args.force)
             llvm_dis = export_compilergym.require_llvm_dis()
             export_compilergym.convert_bitcode(args.output_dir, llvm_dis, args.force)
 

@@ -10,9 +10,9 @@ setup is Docker (see [Docker](#docker-gpu-and-cpu) below).
 
 ## Exporting CompilerGym LLVM datasets
 
-The exporter writes CompilerGym LLVM benchmark bitcode to
-`data/compiler_gym/bitcode/` and the LLVM 17 textual IR produced from it to
-`data/compiler_gym/llvm-ir/`. Generated files are ignored by Git.
+The exporter writes CompilerGym LLVM benchmark bitcode to `bitcode/` and the
+LLVM 17 textual IR produced from it to `llvm-ir/`, under the selected output
+directory (the repository root by default).
 
 ### Prerequisites
 
@@ -51,21 +51,35 @@ python scripts/export_compilergym.py
 
 For example: `PYTHON=/path/to/python3.8 ./scripts/setup.sh`.
 
-By default, the script exports all finite datasets. Select one dataset or
-inspect available datasets with:
+To inspect the CompilerGym datasets available in the environment, run:
 
 ```sh
 python scripts/export_compilergym.py --list-datasets
-python scripts/export_compilergym.py --dataset npb-v0
 ```
 
-The default all-datasets export skips datasets with unknown or unbounded size
-(currently the `generator://` datasets). To export a finite sample from one,
-specify it with `--dataset` and a `--limit`, for example
-`--dataset generator://csmith-v0 --limit 5`. Finite datasets may also be very
-large; `--limit 5` processes at most five benchmarks from each selected
-dataset. To extract bitcode without converting it yet, use `--no-convert`.
-To convert previously extracted bitcode without starting CompilerGym, use:
+The exporter reads every `Filename` entry from
+`compiler-r1/Experiment_1_2.csv` by default. Supply another CSV with `--csv`;
+the input must contain paths in the form
+`train/<dataset>/<dataset>_<id>.ll`. These names are translated to CompilerGym
+benchmark URIs, including multi-part IDs such as `poj104-v1_50_62` becoming
+`benchmark://poj104-v1/50/62`. Output paths preserve the CSV hierarchy under
+`bitcode/` and `llvm-ir/`.
+
+After conversion, the exporter writes
+`compiler-r1/Experiment_1_2_llvm17.csv` by default. Its `Filename` values point
+to the converted files relative to the output directory (for example,
+`llvm-ir/train/poj104-v1/poj104-v1_50_62.ll`), and its `PassSequence` values
+use LLVM 17 pass-pipeline names instead of LLVM 10 flags. Override the new
+CSV's location with `--output-csv`. The script runs each translated sequence
+and `opt-17 -Oz`, counts instructions in their output, then sets `OverOz` to
+the fractional excess over `-Oz`, floored at zero. Four rows are processed in
+parallel by default; change this with `--jobs`. `--no-convert` only extracts
+bitcode and does not write this translated CSV. To convert previously
+extracted bitcode and recompute the CSV without starting CompilerGym, use:
+
+If a combined pass sequence fails LLVM verification, the script retries its
+passes individually, warns about any failed pass, and records only successful
+passes in that row's `PassSequence`.
 
 ```sh
 python scripts/export_compilergym.py --convert-only

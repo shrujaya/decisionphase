@@ -5,3 +5,5 @@ data
 **/__pycache__
 **/*.py[cod]
 unsloth_compiled_cache
+bitcode
+llvm-ir
