@@ -33,7 +33,7 @@ CSV_URL = (
     "https://raw.githubusercontent.com/Mind4Compiler/Compiler-R1/"
     f"{COMPILER_R1_COMMIT}/examples/data_preprocess/Experiment_1_2.csv"
 )
-DEFAULT_CSV = REPO_ROOT / "data" / "compiler_r1" / "Experiment_1_2.csv"
+DEFAULT_CSV = REPO_ROOT / "compiler-r1" / "Experiment_1_2.csv"
 DEFAULT_OUT = REPO_ROOT / "data" / "compiler_r1" / "trajectories.jsonl"
 
 

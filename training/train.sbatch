@@ -12,10 +12,16 @@
 
 set -euo pipefail
 
-cd /absolute/path/to/project
+# Submit from the repository root: sbatch training/train.sbatch
+cd "$SLURM_SUBMIT_DIR"
 
+# TODO: set this to your environment (packages in training/requirements.txt)
 source /absolute/path/to/venv/bin/activate
 
 nvidia-smi
 
-srun python -u train.py
+srun python -u training/train_decision.py \
+    --train data/compiler_r1/decision/train.jsonl \
+    --validation data/compiler_r1/decision/validation.jsonl \
+    --test data/compiler_r1/decision/test.jsonl \
+    --output data/models/decision

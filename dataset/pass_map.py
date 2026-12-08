@@ -25,6 +25,9 @@ REPLACED = {
     "die": "dce",
 }
 
+# scripts/export_compilergym.py writes licm as an opt-17 pipeline; the label is plain "licm".
+PIPELINE_NAMES = {"loop-mssa(licm)": "licm"}
+
 # LLVM 17 names that CompilerGym (LLVM 10) spells differently.
 COMPILERGYM_ACTION = {
     "function-attrs": "functionattrs",
@@ -34,8 +37,9 @@ COMPILERGYM_ACTION = {
 
 
 def to_llvm17(flag: str) -> str:
-    """'--functionattrs' or '-loop-reduce' -> the LLVM 17 name used as a label."""
+    """'--functionattrs', '-loop-reduce' or 'loop-mssa(licm)' -> the LLVM 17 name used as a label."""
     name = flag.lstrip("-")
+    name = PIPELINE_NAMES.get(name, name)
     name = REPLACED.get(name, RENAMED.get(name, name))
     if name not in PASSES:
         raise ValueError(f"pass flag {flag!r} has no LLVM 17 equivalent in PASSES")

@@ -5,12 +5,18 @@ Programs (not rows) are split, separately within each source dataset, so every
 decision for a program lands in the same split and each split gets the same
 mix of datasets. Rows come from build_rows.build_rows, in Unsloth's
 state / questions / gold format that training/train_decision.py reads.
+
+Which programs to keep is decided on LLVM 17: OverOz comes from the CSV that
+scripts/export_compilergym.py writes with opt-17, not from the trajectories,
+whose features and over_oz come from CompilerGym's LLVM 10.
 """
 
 from __future__ import annotations
 
 import argparse
+import ast
 import collections
+import csv
 import json
 import random
 import sys
@@ -20,19 +26,23 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
 from build_rows import STATE_FORMATS, build_rows, read_programs  # noqa: E402
+from pass_map import to_llvm17  # noqa: E402
 
 DEFAULT_DATA = SCRIPT_DIR.parent / "data" / "compiler_r1"
+DEFAULT_LLVM17_CSV = SCRIPT_DIR.parent / "compiler-r1" / "Experiment_1_2_llvm17.csv"
 SPLITS = ("train", "validation", "test")
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trajectories", type=Path, default=DEFAULT_DATA / "trajectories.jsonl")
+    parser.add_argument("--llvm17-csv", type=Path, default=DEFAULT_LLVM17_CSV,
+                        help="CSV with each sequence's OverOz measured by opt-17")
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_DATA / "decision")
     parser.add_argument("--state-format", choices=STATE_FORMATS, default="text")
     parser.add_argument("--min-over-oz", type=float, default=0.0,
-                        help="drop programs whose sequence ends with more instructions than -Oz "
-                             "by this margin (default 0.0: keep only sequences at least as good as -Oz)")
+                        help="drop programs whose LLVM 17 OverOz is below this "
+                             "(default 0.0: keep only sequences at least as good as opt-17 -Oz)")
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--test-fraction", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=3407)
@@ -46,6 +56,38 @@ def parse_args() -> argparse.Namespace:
 def source_dataset(program: str) -> str:
     """'benchmark://poj104-v1/50/62' -> 'poj104-v1'."""
     return program.split("://", 1)[-1].split("/", 1)[0]
+
+
+def read_llvm17(path: Path) -> dict:
+    """Map 'train/<dataset>/<name>.ll' to (passes that ran under opt-17, OverOz)."""
+    with path.open(newline="", encoding="utf-8") as f:
+        return {
+            row["Filename"].split("llvm-ir/", 1)[-1]: (
+                [to_llvm17(name) for name in ast.literal_eval(row["PassSequence"])],
+                float(row["OverOz"]),
+            )
+            for row in csv.DictReader(f)
+        }
+
+
+def select_programs(programs: list, llvm17: dict, min_over_oz: float) -> tuple:
+    """Return (kept programs, number below min_over_oz, number whose passes differ on LLVM 17).
+
+    The passes differ when opt-17 failed on one and it was skipped, so that OverOz
+    does not describe the sequence in the trajectory.
+    """
+    kept, worse, changed = [], 0, 0
+    for p in programs:
+        if p["source_file"] not in llvm17:
+            raise ValueError(f"{p['source_file']} is not in the LLVM 17 CSV")
+        passes, over_oz = llvm17[p["source_file"]]
+        if passes != p["passes"]:
+            changed += 1
+        elif over_oz < min_over_oz:
+            worse += 1
+        else:
+            kept.append(p)
+    return kept, worse, changed
 
 
 def split_programs(programs: list, validation_fraction: float, test_fraction: float,
@@ -72,19 +114,22 @@ def main() -> int:
     args = parse_args()
     try:
         programs = read_programs(args.trajectories)
-    except (OSError, ValueError) as error:
+        kept, worse, changed = select_programs(
+            programs, read_llvm17(args.llvm17_csv), args.min_over_oz)
+    except (OSError, ValueError, KeyError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
 
-    kept = [p for p in programs if p.get("over_oz", 0.0) >= args.min_over_oz]
-    print(f"{len(programs)} trajectories, {len(kept)} kept with over_oz >= {args.min_over_oz}")
+    print(f"{len(programs)} trajectories, {len(kept)} kept: dropped {worse} with LLVM 17 "
+          f"OverOz < {args.min_over_oz} and {changed} with a pass opt-17 could not run")
     if not kept:
         print("error: no trajectories left to split", file=sys.stderr)
         return 1
 
     splits = split_programs(kept, args.validation_fraction, args.test_fraction, args.seed)
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    stats = {"source": str(args.trajectories), "state_format": args.state_format,
+    stats = {"source": args.trajectories.name, "over_oz_source": args.llvm17_csv.name,
+             "state_format": args.state_format,
              "min_over_oz": args.min_over_oz, "seed": args.seed, "splits": {}}
     try:
         for name in SPLITS:
