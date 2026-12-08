@@ -14,14 +14,14 @@ why, how it was tested, and what is still open, for whoever works on it next.
 
 You need Docker with NVIDIA GPU support: Docker Desktop with WSL 2 on Windows,
 or the NVIDIA Container Toolkit on Linux. Generated data is not in Git. Either
-download the prebuilt data from commit `a2a61bf` (see "Prebuilt data" in the
+download the prebuilt data (see "Prebuilt data" in the
 [README](../README.md#prebuilt-data-google-drive)) and unzip it into
 `data/compiler_r1/`, or rebuild it, which takes about 35 minutes on 8 CPU
 cores:
 
 ```sh
 docker compose build                                     # data and train images
-docker compose run --rm data python -m pytest dataset    # 11 tests should pass
+docker compose run --rm data python -m pytest dataset    # 12 tests should pass
 docker compose run --rm data python dataset/compiler_r1_trajectories.py --workers 8
 docker compose run --rm data python dataset/make_splits.py
 ```
@@ -65,12 +65,10 @@ These follow the remaining to-dos in the project doc:
 
 1. **Train on the full data** on Great Lakes or Colab with
    `facebook/llm-compiler-7b`, and test it on a small Qwen model first.
-   `training/train.sbatch` still has placeholder paths and calls `train.py`;
-   point it at `training/train_decision.py` inside the Apptainer image (see
-   section 5).
-2. **Rebuild labels and features on LLVM 17**: replay the sequences with
-   `opt-17`, compare against `opt-17 -Oz`, and compute AutoPhase on LLVM 17 IR
-   (see section 5).
+   `training/train.sbatch` still needs the environment path and realistic
+   time and memory limits (see section 5).
+2. **Compute AutoPhase on LLVM 17 IR.** `OverOz` is already measured with
+   `opt-17`, but the features still come from LLVM 10 (see section 5).
 3. **Add context beyond AutoPhase** to the state in `build_rows.py`, keeping
    inputs under the `--max-seq-length` budget (see section 4).
 4. **Evaluate against `-Oz`** on cBench and MiBench by applying the model's
@@ -85,7 +83,8 @@ These follow the remaining to-dos in the project doc:
 | `autophase-features` | `dataset/extract_autophase.py`: the 56 AutoPhase features per benchmark; it already contains `main`, `phase-1` and `decision-train` |
 | `training` | `training/train_decision.py` and `train.sbatch`: Unsloth `FastDecisionModel` / `DecisionTrainer` fine-tuning |
 
-`combined` is `autophase-features` with `training` merged in (no conflicts).
+`combined` is `autophase-features` with `training` merged in (no conflicts),
+then `phase-1` again for the CSV-driven exporter and the LLVM 17 `OverOz`.
 
 ## 2. Decision-model data from Compiler-R1 (to-do 1)
 
@@ -139,8 +138,9 @@ are not valid opt-17 names; the existing `lowerswitch`, `loweratomic` and
 
 ### Rows and splits (`dataset/make_splits.py`)
 
-- Keeps programs whose sequence is at least as good as `-Oz`
-  (`--min-over-oz 0.0`).
+- Keeps programs whose sequence is at least as good as `opt-17 -Oz`
+  (`--min-over-oz 0.0`), using `compiler-r1/Experiment_1_2_llvm17.csv`, and
+  drops the one program where `opt-17` could not run every pass.
 - Splits by program, not by row, 80/10/10 within each source dataset, so no
   program appears in two splits and every split has the same dataset mix.
 - Each program gives 31 rows through `build_rows.build_rows`: one per pass,
@@ -155,9 +155,10 @@ are not valid opt-17 names; the existing `lowerswitch`, `loweratomic` and
 | Programs replayed | 19,600, with 0 failures, in about 33 minutes (8 workers) |
 | Final AutoPhase `TotalInsts` equal to CompilerGym's instruction count | 19,600 / 19,600 |
 | Recomputed `over_oz` vs Compiler-R1 `OverOz` (6,190 programs with no replaced passes) | identical for 5,516 (89%); median difference 0 |
-| Programs at least as good as `-Oz` | 17,450 (Compiler-R1's own count: 17,458) |
-| Train / validation / test programs | 13,958 / 1,746 / 1,746 |
-| Train / validation / test rows | 432,698 / 54,126 / 54,126 (train.jsonl is 2.6 GB) |
+| Programs at least as good as `-Oz` on LLVM 10 | 17,450 (Compiler-R1's own count: 17,458) |
+| Programs kept (at least as good as `opt-17 -Oz`) | 16,851, of which 5,371 beat it |
+| Train / validation / test programs | 13,483 / 1,684 / 1,684 |
+| Train / validation / test rows | 417,973 / 52,204 / 52,204 (train.jsonl is 2.5 GB) |
 | Label balance (train) | all 76 choices present; most common `dce` 4.1%; `stop` 3.2% |
 | `trajectories.jsonl` | 139 MB |
 
@@ -165,10 +166,10 @@ Generated files live under `data/compiler_r1/`, which Git ignores.
 
 ### Tests
 
-`dataset/test_pipeline.py` adds 5 tests: all 79 flags map onto exactly the 75
+`dataset/test_pipeline.py` adds 6 tests: all 79 flags map onto exactly the 75
 passes, the renames and replacements, CompilerGym action spelling, benchmark
 URIs, and a deterministic, stratified, by-program split. With the existing
-`test_build_rows.py`, 11 tests pass (`python -m pytest dataset`).
+`test_build_rows.py`, 12 tests pass (`python -m pytest dataset`).
 
 ## 3. Docker (to-do 2)
 
@@ -227,16 +228,22 @@ Things the images handle that plain installs did not:
 - **Features come from LLVM 10.** AutoPhase features and `over_oz` come from
   CompilerGym's LLVM 10 environment, the same source as
   `extract_autophase.py`, while labels use LLVM 17 names. The project doc's
-  "rebuild labels on LLVM 17" step (replay with `opt-17`, compare with
-  `opt-17 -Oz`) is not done. It would also need AutoPhase features computed on
-  LLVM 17 IR, which CompilerGym cannot do.
+  "rebuild labels on LLVM 17" step is half done: programs are chosen by
+  `OverOz` from `opt-17`, but the features would have to be computed on LLVM 17
+  IR, which CompilerGym cannot do.
+- **Most passes change nothing visible.** About 88% of steps leave all 56
+  AutoPhase features the same, as do the last 17 of the 30 passes on average.
+  Whether to trim them is undecided.
+- **A full training run is very long.** Two epochs are about 104,000 optimizer
+  steps. The laptop test took about 27 s per step with a 0.8B model, so plan on
+  a subset. `train.sbatch` asks for 2 hours and 16 GB.
 - **The fixed-length `stop` label.** Every Compiler-R1 sequence has exactly 30
   passes, so `stop` always comes after step 30 rather than when no pass helps.
 - **Replacement passes shift the label mix.** `dce` (most common label) also
   stands in for `die`, and `function-attrs` for `prune-eh`.
 - **`llm-compiler-7b` is gated.** Export `HF_TOKEN` (Compose passes it
   through). Training it needs far more than the 6 GB on the laptop GPU; use
-  Great Lakes or Colab. `training/train.sbatch` still has placeholder paths;
+  Great Lakes or Colab. `training/train.sbatch` still needs the environment path;
   Great Lakes uses Apptainer (`apptainer build train.sif
   docker-daemon://decisionphase:train`).
 - **Jetson Orin Nano (ARM64).** Neither image runs there as built. The data
