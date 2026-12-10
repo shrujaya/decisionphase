@@ -1,13 +1,16 @@
 #!/bin/bash
 #SBATCH --job-name=training
 #SBATCH --account=cse583f26_class
-#SBATCH --partition=gpu
+# A40 supports the installed CUDA 12.8 PyTorch build; the gpu partition uses V100s.
+#SBATCH --partition=spgpu
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
-#SBATCH --gres=gpu:1
-#SBATCH --mem=16G
-#SBATCH --time=02:00:00
+#SBATCH --gres=gpu:a40:1
+#SBATCH --mem=32G
+#SBATCH --time=3-00:00:00
+# Send SIGTERM five minutes before the time limit so Transformers can save a checkpoint.
+#SBATCH --signal=TERM@300
 #SBATCH --output=%x-%j.log
 
 set -euo pipefail
@@ -15,13 +18,52 @@ set -euo pipefail
 # Submit from the repository root: sbatch training/train.sbatch
 cd "$SLURM_SUBMIT_DIR"
 
-# TODO: set this to your environment (packages in training/requirements.txt)
-source /absolute/path/to/venv/bin/activate
+if [[ -z "${TRAIN_VENV:-}" ]]; then
+    echo "Set TRAIN_VENV to the Python environment with training/requirements.txt installed." >&2
+    echo "Example: sbatch --export=ALL,TRAIN_VENV=/path/to/venv training/train.sbatch" >&2
+    exit 2
+fi
+if [[ ! -f "$TRAIN_VENV/bin/activate" ]]; then
+    echo "Training environment activation script not found: $TRAIN_VENV/bin/activate" >&2
+    exit 2
+fi
+source "$TRAIN_VENV/bin/activate"
+
+scratch_dir="/scratch/engin_root/$USER/decisionphase"
+data_dir="${TRAIN_DATA_DIR:-$scratch_dir/decision-10pct}"
+output_dir="${TRAIN_OUTPUT_DIR:-$scratch_dir/models/decision-10pct}"
+epochs="${TRAIN_EPOCHS:-1}"
+export HF_HUB_CACHE="${HF_HUB_CACHE:-$scratch_dir/huggingface/hub}"
+export HF_XET_CACHE="${HF_XET_CACHE:-$scratch_dir/huggingface/xet}"
+mkdir -p "$HF_HUB_CACHE" "$HF_XET_CACHE"
+
+# Triton needs Python headers, which are missing from the system Python used by this venv.
+export CPATH="/sw/pkgs/arc/python/3.12.1/include/python3.12${CPATH:+:$CPATH}"
+
+for dataset in \
+    "$data_dir/train.jsonl" \
+    "$data_dir/validation.jsonl" \
+    "$data_dir/test.jsonl"
+do
+    if [[ ! -s "$dataset" ]]; then
+        echo "Dataset split is missing or empty: $dataset" >&2
+        echo "Prepare the selected train, validation, and test JSONL splits before submitting." >&2
+        exit 2
+    fi
+done
 
 nvidia-smi
 
+train_args=(
+    --train "$data_dir/train.jsonl"
+    --validation "$data_dir/validation.jsonl"
+    --test "$data_dir/test.jsonl"
+    --output "$output_dir"
+    --epochs "$epochs"
+)
+if [[ -n "${TRAIN_RESUME_FROM_CHECKPOINT:-}" ]]; then
+    train_args+=(--resume-from-checkpoint "$TRAIN_RESUME_FROM_CHECKPOINT")
+fi
+
 srun python -u training/train_decision.py \
-    --train data/compiler_r1/decision/train.jsonl \
-    --validation data/compiler_r1/decision/validation.jsonl \
-    --test data/compiler_r1/decision/test.jsonl \
-    --output data/models/decision
+    "${train_args[@]}"

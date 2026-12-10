@@ -179,6 +179,69 @@ SHA-256 checksums:
 `8341c2f2eb480a403f70e17041655c198347df3f06d42ecfa40a0305a24fd465` (trajectories),
 `1f5fe1518211caf278b3b284a8e139504ca953a016d05c87f6e6b64bd9064009` (decision splits).
 
+### Submit on Slurm
+
+The generated decision splits are ignored by Git; the source CSVs in this
+repository are not the JSONL files used for training. Download and extract the
+decision-splits release above into `data/compiler_r1/` on the cluster, then
+install `training/requirements.txt` in a Python 3.12 environment with a
+CUDA-compatible PyTorch build. From the repository root, submit with:
+
+```sh
+sbatch --export=ALL,TRAIN_VENV=/absolute/path/to/venv training/train.sbatch
+```
+
+`TRAIN_VENV` must name the environment directory (containing `bin/activate`).
+The batch script checks that the environment and all three non-empty split
+files exist before starting. `TRAIN_DATA_DIR` and `TRAIN_OUTPUT_DIR` can point
+to shared scratch to avoid home-directory storage limits. The checked release
+splits have been staged at `/scratch/engin_root/$USER/decisionphase/decision`
+on this Great Lakes account. Its settings target the A40 `spgpu`
+partition; the `gpu` partition assigned a V100 in testing, which is not
+supported by the installed PyTorch 2.11 CUDA 12.8 build. The script also adds
+the Python 3.12 module's headers to `CPATH` so Triton can compile its kernels.
+Adjust the account, partition, GPU, memory and time directives for other
+clusters or current allocation limits. The checked-in two-hour request is not
+a guarantee that a full two-epoch run will finish within that allocation.
+
+The published split files are already split by program, 80/10/10 within each
+source dataset. Keep those boundaries if creating a smaller sample; do not
+randomly split individual JSONL rows.
+
+The recommended initial A40 run uses a deterministic 10% program sample of
+each existing split. Create or recreate it with:
+
+```sh
+python dataset/sample_splits.py \
+    --input-dir /scratch/engin_root/$USER/decisionphase/decision \
+    --output-dir /scratch/engin_root/$USER/decisionphase/decision-10pct \
+    --fraction 0.1 --seed 3407
+```
+
+This keeps every row for a program together and samples within each source
+dataset. It produces about 41,800 train rows and 5,200 rows in each evaluation
+split. The Slurm script defaults to this subset, one epoch, 32 GB of host RAM,
+and a three-day time limit. Its 10% sample has about 5,228 optimizer steps
+with the current batch settings. This is a practical first allocation, not a
+measured 7B runtime guarantee; the successful smoke test used only a 0.8B
+model and two steps. The full data can be selected with
+`TRAIN_DATA_DIR=/scratch/engin_root/$USER/decisionphase/decision`; set
+`TRAIN_EPOCHS` to adjust the epoch count (the batch script defaults to one).
+The training script's default of two epochs on all data has about 104,500
+optimizer steps and may exceed the A40 partition's 14-day maximum. The job
+also places the model cache and output under shared scratch by default; set
+`TRAIN_OUTPUT_DIR` to change the output location.
+
+The trainer saves every 1,500 optimizer steps and keeps the two newest
+checkpoints. Slurm sends `SIGTERM` five minutes before the job limit, and
+Transformers' JIT checkpoint handler saves at the next training step and
+stops training. A time-limited job may not have time to finish calibration,
+test evaluation, or writing the final `decision_model` export, but its trainer
+checkpoint is written under `trainer_state/checkpoint-<step>`. To resume, set
+`TRAIN_RESUME_FROM_CHECKPOINT` to that checkpoint directory when submitting
+again. For example, a four-hour run can be requested with
+`sbatch --time=04:00:00 --export=ALL,TRAIN_VENV="$HOME/venvs/decisionphase" training/train.sbatch`.
+
 ### Regenerating the data
 
 ```sh

@@ -6,11 +6,11 @@ import random
 import time
 from pathlib import Path
 
+from unsloth import DecisionTrainer, FastDecisionModel
+
 import torch
 from datasets import load_dataset
 from transformers import TrainingArguments
-
-from unsloth import DecisionTrainer, FastDecisionModel
 
 
 def parse_args():
@@ -30,6 +30,10 @@ def parse_args():
     parser.add_argument("--learning-rate", type=float, default=2e-4)
     parser.add_argument("--head-learning-rate", type=float, default=1e-4)
     parser.add_argument("--seed", type=int, default=3407)
+    parser.add_argument(
+        "--resume-from-checkpoint",
+        help="Resume trainer state from a checkpoint directory.",
+    )
     return parser.parse_args()
 
 
@@ -39,7 +43,10 @@ def load_jsonl(path):
         raise FileNotFoundError(f"Dataset file not found: {path}")
     # Hugging Face Datasets parses each JSONL line into a row. Decision-model
     # questions/gold may be dictionaries or JSON strings, both are supported.
-    return list(load_dataset("json", data_files=str(path), split="train"))
+    rows = list(load_dataset("json", data_files=str(path), split="train"))
+    if not rows:
+        raise ValueError(f"Dataset file contains no rows: {path}")
+    return rows
 
 
 def build_items(rows, tokenizer, model, label):
@@ -75,6 +82,10 @@ def main():
     print(f"GPU: {torch.cuda.get_device_name(0)}", flush=True)
     print(f"PyTorch: {torch.__version__}; CUDA: {torch.version.cuda}", flush=True)
 
+    train_rows = load_jsonl(args.train)
+    validation_rows = load_jsonl(args.validation)
+    test_rows = load_jsonl(args.test)
+
     output_dir = Path(args.output).expanduser().resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -90,10 +101,6 @@ def main():
 
     print(f"Loading base model: {args.model}", flush=True)
     model, tokenizer = FastDecisionModel.from_pretrained(args.model, **model_kwargs)
-
-    train_rows = load_jsonl(args.train)
-    validation_rows = load_jsonl(args.validation)
-    test_rows = load_jsonl(args.test)
 
     train_items = build_items(train_rows, tokenizer, model, "train")
     validation_items = build_items(validation_rows, tokenizer, model, "validation")
@@ -126,8 +133,10 @@ def main():
         bf16=use_bf16,
         fp16=not use_bf16,
         logging_steps=10,
-        save_strategy="epoch",
+        save_strategy="steps",
+        save_steps=1500,
         save_total_limit=2,
+        enable_jit_checkpoint=True,
         report_to="none",
         seed=args.seed,
         data_seed=args.seed,
@@ -143,7 +152,7 @@ def main():
     )
 
     print("Starting fine-tuning...", flush=True)
-    train_result = trainer.train()
+    train_result = trainer.train(resume_from_checkpoint=args.resume_from_checkpoint)
 
     # Fit the decision probabilities using validation data only. Keep the test
     # set untouched until the final evaluation below.

@@ -1,10 +1,13 @@
 """Tests for pass_map.py and make_splits.py. Run with: python -m pytest dataset"""
 
+import json
+
 import pytest
 
 from build_rows import PASSES
 from make_splits import read_llvm17, select_programs, source_dataset, split_programs
 from pass_map import REPLACED, benchmark_uri, compilergym_action, to_llvm17
+from sample_splits import sample_split
 
 # The 79 distinct flags in Compiler-R1's Experiment_1_2.csv.
 COMPILER_R1_FLAGS = [
@@ -84,3 +87,33 @@ def test_split_is_by_program_and_stratified():
     assert sorted(names) == sorted(p["program"] for p in programs)  # each program exactly once
     assert len(splits["test"]) == 10 + 2 and len(splits["validation"]) == 5 + 1
     assert splits == split_programs(list(reversed(programs)), 0.1, 0.2, seed=1)  # deterministic
+
+
+def test_sample_splits_keeps_program_rows_together_and_is_deterministic(tmp_path):
+    source = tmp_path / "train.jsonl"
+    rows = [
+        {"program": f"benchmark://{dataset}/{program}", "step": step}
+        for dataset in ("a-v0", "b-v0")
+        for program in range(10)
+        for step in range(3)
+    ]
+    source.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+    first = tmp_path / "sample-a.jsonl"
+    second = tmp_path / "sample-b.jsonl"
+    stats = sample_split(source, first, 0.5, seed=17)
+    sample_split(source, second, 0.5, seed=17)
+
+    selected = [json.loads(line) for line in first.read_text().splitlines()]
+    selected_programs = {row["program"] for row in selected}
+    assert first.read_bytes() == second.read_bytes()
+    assert stats["selected_programs"] == 10
+    assert stats["selected_rows"] == 30
+    assert all(
+        sum(row["program"] == program for row in selected) == 3
+        for program in selected_programs
+    )
+    assert {program.split("://", 1)[1].split("/", 1)[0] for program in selected_programs} == {
+        "a-v0",
+        "b-v0",
+    }
