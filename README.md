@@ -162,22 +162,30 @@ links below download the zips directly. The trajectories come from commit
 their LLVM 17 `OverOz`. Do not train on the older `a2a61bf` splits, which used
 LLVM 10. If `dataset/` changes after `68f8f81`, regenerate the data.
 
+A smaller version of the splits is in the
+[data-v2 release](https://github.com/shrujaya/decisionphase/releases/tag/data-v2), from commit **`4e4ad85`**. It has the same
+programs in each split, without the passes that change no AutoPhase feature
+(see [Regenerating the data](#regenerating-the-data)).
+
 | File | Size | Contents |
 |---|---|---|
 | [`decisionphase-a2a61bf-trajectories.zip`](https://github.com/shrujaya/decisionphase/releases/download/data-v1/decisionphase-a2a61bf-trajectories.zip) | 6.8 MB (139 MB unzipped) | `trajectories.jsonl`: 19,600 programs |
 | [`decisionphase-68f8f81-decision-splits.zip`](https://github.com/shrujaya/decisionphase/releases/download/data-v1/decisionphase-68f8f81-decision-splits.zip) | 40.9 MB (3.1 GB unzipped) | `decision/train.jsonl`, `validation.jsonl`, `test.jsonl`, `stats.json`: 417,973 / 52,204 / 52,204 rows |
+| [`decisionphase-4e4ad85-decision-splits-no-effect-dropped.zip`](https://github.com/shrujaya/decisionphase/releases/download/data-v2/decisionphase-4e4ad85-decision-splits-no-effect-dropped.zip) | 10.4 MB (435 MB unzipped) | `decision-no-effect-dropped/` with the same four files: 61,083 / 7,584 / 7,569 rows |
 
-Unzip both into `data/compiler_r1/` so the scripts and the training command
-find them at their default paths:
+Unzip them into `data/compiler_r1/`. The scripts and the training command find
+the first two at their default paths:
 
 ```sh
 unzip decisionphase-a2a61bf-trajectories.zip -d data/compiler_r1/
 unzip decisionphase-68f8f81-decision-splits.zip -d data/compiler_r1/
+unzip decisionphase-4e4ad85-decision-splits-no-effect-dropped.zip -d data/compiler_r1/
 ```
 
 SHA-256 checksums:
 `8341c2f2eb480a403f70e17041655c198347df3f06d42ecfa40a0305a24fd465` (trajectories),
-`1f5fe1518211caf278b3b284a8e139504ca953a016d05c87f6e6b64bd9064009` (decision splits).
+`1f5fe1518211caf278b3b284a8e139504ca953a016d05c87f6e6b64bd9064009` (decision splits),
+`5bb6d360f02f02d05a7fb0f2fe6fe614b1568379dd7e9daa6710e850a7300bf6` (splits without no-effect passes).
 
 ### Submit on Slurm
 
