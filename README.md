@@ -267,6 +267,19 @@ source dataset, and writes
 `data/compiler_r1/decision/`. Each program gives 31 rows: one per pass, then a
 `stop` row. Use `--state-format raw` for JSON states instead of sentences.
 
+About 88% of the passes change none of the 56 AutoPhase features.
+`--drop-no-effect all` cuts them from the labels and the pass history, which
+leaves 61,083 / 7,584 / 7,569 rows for the same programs in each split:
+
+```sh
+python dataset/make_splits.py --drop-no-effect all \
+    --out-dir data/compiler_r1/decision-no-effect-dropped
+```
+
+`--drop-no-effect end` only cuts the passes after the last one that changes a
+feature. The default, `none`, gives the released splits. Scores are only
+comparable between models tested on the same setting.
+
 Pass names follow `dataset/pass_map.py`. The 79 LLVM 10 flags in Compiler-R1
 map onto the 75 LLVM 17 names in `build_rows.PASSES`, all checked with
 `opt-17 -passes=<name>`. Three are renamed (`functionattrs` to

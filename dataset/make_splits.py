@@ -31,6 +31,7 @@ from pass_map import to_llvm17  # noqa: E402
 DEFAULT_DATA = SCRIPT_DIR.parent / "data" / "compiler_r1"
 DEFAULT_LLVM17_CSV = SCRIPT_DIR.parent / "compiler-r1" / "Experiment_1_2_llvm17.csv"
 SPLITS = ("train", "validation", "test")
+DROP_NO_EFFECT = ("none", "end", "all")
 
 
 def parse_args() -> argparse.Namespace:
@@ -43,6 +44,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--min-over-oz", type=float, default=0.0,
                         help="drop programs whose LLVM 17 OverOz is below this "
                              "(default 0.0: keep only sequences at least as good as opt-17 -Oz)")
+    parser.add_argument("--drop-no-effect", choices=DROP_NO_EFFECT, default="none",
+                        help="cut passes that change no AutoPhase feature: only those after the "
+                             "last pass that changes one (end), or all of them (all)")
     parser.add_argument("--validation-fraction", type=float, default=0.1)
     parser.add_argument("--test-fraction", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=3407)
@@ -90,6 +94,27 @@ def select_programs(programs: list, llvm17: dict, min_over_oz: float) -> tuple:
     return kept, worse, changed
 
 
+def drop_no_effect(program: dict, where: str) -> dict:
+    """Copy of a trajectory without the passes that left all 56 AutoPhase features the same.
+
+    "end" cuts only the passes after the last one that changed a feature, "all" also cuts
+    the ones in between. Cut passes disappear from the labels and from the pass history.
+    """
+    passes, features = program["passes"], program["features"]
+    changed = [i for i in range(len(passes)) if features[i] != features[i + 1]]
+    if where == "none":
+        keep = range(len(passes))
+    elif where == "end":
+        keep = range(changed[-1] + 1 if changed else 0)
+    elif where == "all":
+        keep = changed
+    else:
+        raise ValueError(f"where must be one of {DROP_NO_EFFECT}, got {where!r}")
+    return {**program,
+            "passes": [passes[i] for i in keep],
+            "features": [features[0]] + [features[i + 1] for i in keep]}
+
+
 def split_programs(programs: list, validation_fraction: float, test_fraction: float,
                    seed: int) -> dict:
     """Assign each program to a split, shuffling separately within each source dataset."""
@@ -126,11 +151,15 @@ def main() -> int:
         print("error: no trajectories left to split", file=sys.stderr)
         return 1
 
+    # Split first, so every --drop-no-effect setting puts the same programs in each split.
     splits = split_programs(kept, args.validation_fraction, args.test_fraction, args.seed)
+    splits = {name: [drop_no_effect(p, args.drop_no_effect) for p in programs]
+              for name, programs in splits.items()}
     args.out_dir.mkdir(parents=True, exist_ok=True)
     stats = {"source": args.trajectories.name, "over_oz_source": args.llvm17_csv.name,
              "state_format": args.state_format,
-             "min_over_oz": args.min_over_oz, "seed": args.seed, "splits": {}}
+             "min_over_oz": args.min_over_oz, "drop_no_effect": args.drop_no_effect,
+             "seed": args.seed, "splits": {}}
     try:
         for name in SPLITS:
             labels = collections.Counter()

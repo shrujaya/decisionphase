@@ -4,8 +4,9 @@ import json
 
 import pytest
 
-from build_rows import PASSES
-from make_splits import read_llvm17, select_programs, source_dataset, split_programs
+from build_rows import FEATURE_NAMES, PASSES, build_rows
+from make_splits import (
+    drop_no_effect, read_llvm17, select_programs, source_dataset, split_programs)
 from pass_map import REPLACED, benchmark_uri, compilergym_action, to_llvm17
 from sample_splits import sample_split
 
@@ -87,6 +88,29 @@ def test_split_is_by_program_and_stratified():
     assert sorted(names) == sorted(p["program"] for p in programs)  # each program exactly once
     assert len(splits["test"]) == 10 + 2 and len(splits["validation"]) == 5 + 1
     assert splits == split_programs(list(reversed(programs)), 0.1, 0.2, seed=1)  # deterministic
+
+
+def test_drop_no_effect_passes():
+    def features(total):
+        return [total if name == "TotalInsts" else 1 for name in FEATURE_NAMES]
+
+    # dce and adce do nothing, gvn and sroa do
+    program = {"program": "benchmark://a-v0/1", "passes": ["dce", "gvn", "adce", "sroa", "dce"],
+               "features": [features(n) for n in (90, 90, 80, 80, 70, 70)]}
+    assert drop_no_effect(program, "none") == program
+    assert drop_no_effect(program, "end")["passes"] == ["dce", "gvn", "adce", "sroa"]
+    cut = drop_no_effect(program, "all")
+    assert cut["passes"] == ["gvn", "sroa"]
+    assert cut["features"] == [features(n) for n in (90, 80, 70)]
+
+    rows = build_rows(cut["program"], cut["passes"], cut["features"])
+    assert [row["gold"]["next_pass"] for row in rows] == ["gvn", "sroa", "stop"]
+    assert "adce" not in rows[-1]["state"] and "90 -> 70" in rows[-1]["state"]
+
+    nothing = {**program, "passes": ["dce"], "features": [features(90)] * 2}
+    for where in ("end", "all"):
+        assert drop_no_effect(nothing, where)["passes"] == []
+        assert drop_no_effect(nothing, where)["features"] == [features(90)]
 
 
 def test_sample_splits_keeps_program_rows_together_and_is_deterministic(tmp_path):
