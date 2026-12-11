@@ -1,14 +1,14 @@
 #!/bin/bash
 #SBATCH --job-name=training
 #SBATCH --account=cse583f26_class
-# A40 supports the installed CUDA 12.8 PyTorch build; the gpu partition uses V100s.
-#SBATCH --partition=spgpu
+# RTX 6000 Blackwell supports the installed CUDA 12.8 PyTorch build.
+#SBATCH --partition=gpu-rtx6000
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
-#SBATCH --gres=gpu:a40:1
+#SBATCH --gres=gpu:rtx_pro_6000_blackwell:1
 #SBATCH --mem=32G
-#SBATCH --time=3-00:00:00
+#SBATCH --time=08:00:00
 # Send SIGTERM five minutes before the time limit so Transformers can save a checkpoint.
 #SBATCH --signal=TERM@300
 #SBATCH --output=%x-%j.log
@@ -32,7 +32,7 @@ source "$TRAIN_VENV/bin/activate"
 scratch_dir="/scratch/engin_root/$USER/decisionphase"
 data_dir="${TRAIN_DATA_DIR:-$scratch_dir/decision-10pct}"
 output_dir="${TRAIN_OUTPUT_DIR:-$scratch_dir/models/decision-10pct}"
-epochs="${TRAIN_EPOCHS:-1}"
+epochs="${TRAIN_EPOCHS:-2}"
 export HF_HUB_CACHE="${HF_HUB_CACHE:-$scratch_dir/huggingface/hub}"
 export HF_XET_CACHE="${HF_XET_CACHE:-$scratch_dir/huggingface/xet}"
 mkdir -p "$HF_HUB_CACHE" "$HF_XET_CACHE"

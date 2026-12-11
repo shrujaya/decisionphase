@@ -196,10 +196,12 @@ The batch script checks that the environment and all three non-empty split
 files exist before starting. `TRAIN_DATA_DIR` and `TRAIN_OUTPUT_DIR` can point
 to shared scratch to avoid home-directory storage limits. The checked release
 splits have been staged at `/scratch/engin_root/$USER/decisionphase/decision`
-on this Great Lakes account. Its settings target the A40 `spgpu`
-partition; the `gpu` partition assigned a V100 in testing, which is not
-supported by the installed PyTorch 2.11 CUDA 12.8 build. The script also adds
-the Python 3.12 module's headers to `CPATH` so Triton can compile its kernels.
+on this Great Lakes account. Its settings target the RTX 6000 Blackwell
+`gpu-rtx6000` partition. The `gpu` partition assigned a V100 in testing, which
+is not supported by the installed PyTorch 2.11 CUDA 12.8 build; the A40
+`spgpu` and A100 MIG `gpu_mig40` partitions are compatible alternatives. The
+script also adds the Python 3.12 module's headers to `CPATH` so Triton can
+compile its kernels.
 Adjust the account, partition, GPU, memory and time directives for other
 clusters or current allocation limits. The checked-in two-hour request is not
 a guarantee that a full two-epoch run will finish within that allocation.
@@ -208,7 +210,7 @@ The published split files are already split by program, 80/10/10 within each
 source dataset. Keep those boundaries if creating a smaller sample; do not
 randomly split individual JSONL rows.
 
-The recommended initial A40 run uses a deterministic 10% program sample of
+The recommended initial RTX 6000 run uses a deterministic 10% program sample of
 each existing split. Create or recreate it with:
 
 ```sh
@@ -220,27 +222,47 @@ python dataset/sample_splits.py \
 
 This keeps every row for a program together and samples within each source
 dataset. It produces about 41,800 train rows and 5,200 rows in each evaluation
-split. The Slurm script defaults to this subset, one epoch, 32 GB of host RAM,
-and a three-day time limit. Its 10% sample has about 5,228 optimizer steps
-with the current batch settings. This is a practical first allocation, not a
-measured 7B runtime guarantee; the successful smoke test used only a 0.8B
-model and two steps. The full data can be selected with
+split. The Slurm script defaults to this subset, two epochs, 32 GB of host RAM,
+and an eight-hour time limit, which is the current class-account cap. Its 10%
+sample has about 5,228 optimizer steps per
+epoch with the current batch settings. Based on the observed RTX 6000 speed,
+resuming from step 2,212 is estimated to take about 10 hours of training plus
+startup and final evaluation, so it will likely need more than one job under
+the current account. The successful smoke test used only a 0.8B model and two
+steps on an A40. The full data can be selected with
 `TRAIN_DATA_DIR=/scratch/engin_root/$USER/decisionphase/decision`; set
-`TRAIN_EPOCHS` to adjust the epoch count (the batch script defaults to one).
+`TRAIN_EPOCHS` to adjust the epoch count (the batch script defaults to two).
 The training script's default of two epochs on all data has about 104,500
-optimizer steps and may exceed the A40 partition's 14-day maximum. The job
+optimizer steps and may exceed the RTX 6000 partition's 14-day maximum. The job
 also places the model cache and output under shared scratch by default; set
 `TRAIN_OUTPUT_DIR` to change the output location.
 
-The trainer saves every 1,500 optimizer steps and keeps the two newest
+The trainer saves at the end of each epoch and keeps the two newest
 checkpoints. Slurm sends `SIGTERM` five minutes before the job limit, and
 Transformers' JIT checkpoint handler saves at the next training step and
 stops training. A time-limited job may not have time to finish calibration,
 test evaluation, or writing the final `decision_model` export, but its trainer
 checkpoint is written under `trainer_state/checkpoint-<step>`. To resume, set
 `TRAIN_RESUME_FROM_CHECKPOINT` to that checkpoint directory when submitting
-again. For example, a four-hour run can be requested with
-`sbatch --time=04:00:00 --export=ALL,TRAIN_VENV="$HOME/venvs/decisionphase" training/train.sbatch`.
+again.
+
+The class account's current eight-hour wall-time limit prevents a single
+15-hour job. Submit an eight-hour job, then resume from the newest complete
+checkpoint for another job if needed. The JIT checkpoint is requested five
+minutes before the limit; check the log and confirm the checkpoint directory
+is complete before using it as `TRAIN_RESUME_FROM_CHECKPOINT`.
+
+To evaluate a trainer checkpoint without taking more training steps, run
+`training/evaluate_decision.py` on a GPU allocation. It fits calibration on
+the validation split and reports metrics on the held-out test split:
+
+```sh
+python training/evaluate_decision.py \
+    --checkpoint /scratch/engin_root/$USER/decisionphase/models/decision-10pct/trainer_state/checkpoint-8624 \
+    --validation /scratch/engin_root/$USER/decisionphase/decision-10pct/validation.jsonl \
+    --test /scratch/engin_root/$USER/decisionphase/decision-10pct/test.jsonl \
+    --output /scratch/engin_root/$USER/decisionphase/models/decision-10pct/evaluation-checkpoint-8624.json
+```
 
 ### Regenerating the data
 
