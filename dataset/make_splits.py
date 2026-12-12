@@ -6,9 +6,10 @@ decision for a program lands in the same split and each split gets the same
 mix of datasets. Rows come from build_rows.build_rows, in Unsloth's
 state / questions / gold format that training/train_decision.py reads.
 
-Which programs to keep is decided on LLVM 17: OverOz comes from the CSV that
-scripts/export_compilergym.py writes with opt-17, not from the trajectories,
-whose features and over_oz come from CompilerGym's LLVM 10.
+--score-llvm picks the compiler that decides which programs to keep. With 17 (the
+default) OverOz comes from the CSV that scripts/export_compilergym.py writes with
+opt-17. With 10 it is the trajectories' own over_oz, measured in CompilerGym's
+LLVM 10, the same environment the features come from.
 """
 
 from __future__ import annotations
@@ -32,18 +33,22 @@ DEFAULT_DATA = SCRIPT_DIR.parent / "data" / "compiler_r1"
 DEFAULT_LLVM17_CSV = SCRIPT_DIR.parent / "compiler-r1" / "Experiment_1_2_llvm17.csv"
 SPLITS = ("train", "validation", "test")
 DROP_NO_EFFECT = ("none", "end", "all")
+SCORE_LLVM = ("17", "10")
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--trajectories", type=Path, default=DEFAULT_DATA / "trajectories.jsonl")
+    parser.add_argument("--score-llvm", choices=SCORE_LLVM, default="17",
+                        help="LLVM version whose OverOz decides which programs to keep (default 17)")
     parser.add_argument("--llvm17-csv", type=Path, default=DEFAULT_LLVM17_CSV,
-                        help="CSV with each sequence's OverOz measured by opt-17")
+                        help="CSV with each sequence's OverOz measured by opt-17 "
+                             "(only read with --score-llvm 17)")
     parser.add_argument("--out-dir", type=Path, default=DEFAULT_DATA / "decision")
     parser.add_argument("--state-format", choices=STATE_FORMATS, default="text")
     parser.add_argument("--min-over-oz", type=float, default=0.0,
-                        help="drop programs whose LLVM 17 OverOz is below this "
-                             "(default 0.0: keep only sequences at least as good as opt-17 -Oz)")
+                        help="drop programs whose OverOz is below this "
+                             "(default 0.0: keep only sequences at least as good as -Oz)")
     parser.add_argument("--drop-no-effect", choices=DROP_NO_EFFECT, default="none",
                         help="cut passes that change no AutoPhase feature: only those after the "
                              "last pass that changes one (end), or all of them (all)")
@@ -94,6 +99,12 @@ def select_programs(programs: list, llvm17: dict, min_over_oz: float) -> tuple:
     return kept, worse, changed
 
 
+def select_programs_llvm10(programs: list, min_over_oz: float) -> tuple:
+    """Return (kept programs, number below min_over_oz), using the trajectories' LLVM 10 over_oz."""
+    kept = [p for p in programs if p["over_oz"] >= min_over_oz]
+    return kept, len(programs) - len(kept)
+
+
 def drop_no_effect(program: dict, where: str) -> dict:
     """Copy of a trajectory without the passes that left all 56 AutoPhase features the same.
 
@@ -139,14 +150,19 @@ def main() -> int:
     args = parse_args()
     try:
         programs = read_programs(args.trajectories)
-        kept, worse, changed = select_programs(
-            programs, read_llvm17(args.llvm17_csv), args.min_over_oz)
+        if args.score_llvm == "10":
+            kept, worse = select_programs_llvm10(programs, args.min_over_oz)
+            changed = 0
+        else:
+            kept, worse, changed = select_programs(
+                programs, read_llvm17(args.llvm17_csv), args.min_over_oz)
     except (OSError, ValueError, KeyError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
 
-    print(f"{len(programs)} trajectories, {len(kept)} kept: dropped {worse} with LLVM 17 "
-          f"OverOz < {args.min_over_oz} and {changed} with a pass opt-17 could not run")
+    print(f"{len(programs)} trajectories, {len(kept)} kept: dropped {worse} with "
+          f"LLVM {args.score_llvm} OverOz < {args.min_over_oz}"
+          + (f" and {changed} with a pass opt-17 could not run" if args.score_llvm == "17" else ""))
     if not kept:
         print("error: no trajectories left to split", file=sys.stderr)
         return 1
@@ -156,7 +172,9 @@ def main() -> int:
     splits = {name: [drop_no_effect(p, args.drop_no_effect) for p in programs]
               for name, programs in splits.items()}
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    stats = {"source": args.trajectories.name, "over_oz_source": args.llvm17_csv.name,
+    over_oz_source = args.llvm17_csv if args.score_llvm == "17" else args.trajectories
+    stats = {"source": args.trajectories.name, "over_oz_source": over_oz_source.name,
+             "score_llvm": args.score_llvm,
              "state_format": args.state_format,
              "min_over_oz": args.min_over_oz, "drop_no_effect": args.drop_no_effect,
              "seed": args.seed, "splits": {}}

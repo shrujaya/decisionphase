@@ -6,7 +6,8 @@ import pytest
 
 from build_rows import FEATURE_NAMES, PASSES, build_rows
 from make_splits import (
-    drop_no_effect, read_llvm17, select_programs, source_dataset, split_programs)
+    drop_no_effect, read_llvm17, select_programs, select_programs_llvm10, source_dataset,
+    split_programs)
 from pass_map import REPLACED, benchmark_uri, compilergym_action, to_llvm17
 from sample_splits import sample_split
 
@@ -78,6 +79,11 @@ def test_programs_are_selected_by_llvm17_over_oz(tmp_path):
     assert select_programs(programs, llvm17, 0.0) == (programs[:1], 1, 1)
     with pytest.raises(ValueError):
         select_programs([{"source_file": "train/a-v0/a-v0_4.ll", "passes": []}], llvm17, 0.0)
+
+
+def test_programs_can_be_selected_by_llvm10_over_oz():
+    programs = [{"program": str(i), "over_oz": score} for i, score in enumerate((0.1, 0.0, -0.1))]
+    assert select_programs_llvm10(programs, 0.0) == (programs[:2], 1)  # a tie with -Oz is kept
 
 
 def test_split_is_by_program_and_stratified():
