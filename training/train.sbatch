@@ -61,6 +61,19 @@ train_args=(
     --output "$output_dir"
     --epochs "$epochs"
 )
+if [[ -n "${TRAIN_MODEL:-}" ]]; then
+    train_args+=(--model "$TRAIN_MODEL")
+fi
+if [[ -n "${TRAIN_EVAL_EVERY:-}" ]]; then
+    train_args+=(--eval-every "$TRAIN_EVAL_EVERY")
+fi
+# Set TRAIN_WANDB_PROJECT to send loss and learning-rate curves to Weights & Biases.
+if [[ -n "${TRAIN_WANDB_PROJECT:-}" ]]; then
+    export WANDB_PROJECT="$TRAIN_WANDB_PROJECT"
+    export WANDB_DIR="${WANDB_DIR:-$output_dir}"
+    mkdir -p "$WANDB_DIR"
+    train_args+=(--report-to wandb --run-name "${TRAIN_RUN_NAME:-$(basename "$output_dir")-$SLURM_JOB_ID}")
+fi
 if [[ -n "${TRAIN_RESUME_FROM_CHECKPOINT:-}" ]]; then
     train_args+=(--resume-from-checkpoint "$TRAIN_RESUME_FROM_CHECKPOINT")
 fi
