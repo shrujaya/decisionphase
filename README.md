@@ -204,10 +204,16 @@ repository are not the JSONL files used for training. On Great Lakes, put the
 data-v3 splits in shared scratch, where the batch script looks for them:
 
 ```sh
-mkdir -p /scratch/engin_root/$USER/decisionphase
+SCRATCH=/scratch/cse583f26_class_root/cse583f26_class/$USER
+# If you have a /scratch/engin_root/$USER directory, use that instead:
+# SCRATCH=/scratch/engin_root/$USER
+mkdir -p $SCRATCH/decisionphase
 curl -L -O https://github.com/shrujaya/decisionphase/releases/download/data-v3/decisionphase-fe4ef04-decision-splits-llvm10.zip
-unzip decisionphase-fe4ef04-decision-splits-llvm10.zip -d /scratch/engin_root/$USER/decisionphase/
+unzip decisionphase-fe4ef04-decision-splits-llvm10.zip -d $SCRATCH/decisionphase/
 ```
+
+The batch script uses `/scratch/engin_root/$USER` if it exists and the class
+scratch directory otherwise.
 
 Then install `training/requirements.txt` in a Python 3.12 environment with a
 CUDA-compatible PyTorch build and submit from the repository root:
@@ -221,9 +227,10 @@ The batch script checks that the environment and all three non-empty split
 files exist before starting. It also adds the Python 3.12 module's headers to
 `CPATH` so Triton can compile its kernels. By default it trains
 `facebook/llm-compiler-7b` for one epoch on all of the data-v3 splits, on one RTX
-PRO 6000 with 32 GB of host RAM and a 16-hour limit. That is about 8,200
-optimizer steps. An earlier run on that GPU took about 4.4 seconds per step, so
-expect roughly 10 hours of training and an hour of evaluation. Adjust the
+PRO 6000 with 32 GB of host RAM and an 8-hour limit, the most the class account
+allows. That is about 8,200 optimizer steps. An earlier run on that GPU took
+about 4.4 seconds per step, so expect roughly 10 hours of training and an hour
+of evaluation, which takes two jobs (see [below](#resuming-a-run)). Adjust the
 account, partition, GPU, memory and time directives for other clusters; the
 `gpu` partition assigned a V100 in testing, which the installed PyTorch 2.11
 CUDA 12.8 build does not support.
@@ -234,11 +241,11 @@ Add these to `--export` to change a run:
 |---|---|---|
 | `TRAIN_MODEL` | `facebook/llm-compiler-7b` | Base model to fine-tune |
 | `TRAIN_DATA_DIR` | `decision-llvm10` in scratch | Directory with the three split files |
-| `TRAIN_OUTPUT_DIR` | `models/<model name>-llvm10` in scratch | Where checkpoints, the model and `metrics.json` go |
+| `TRAIN_OUTPUT_DIR` | `models/<model name>-<data name>` in scratch, such as `llm-compiler-7b-llvm10` | Where checkpoints, the model and `metrics.json` go |
 | `TRAIN_EPOCHS` | 1 | Number of epochs |
 | `TRAIN_EVAL_EVERY` | off | Check accuracy on 200 validation rows every this many steps |
 | `TRAIN_WANDB_PROJECT` | off | Log to this Weights & Biases project |
-| `TRAIN_RESUME_FROM_CHECKPOINT` | none | Checkpoint directory to resume from |
+| `TRAIN_RESUME_FROM_CHECKPOINT` | newest complete one in the output directory | Checkpoint directory to resume from |
 
 To compare base models, keep the data, epochs and other settings the same and
 only change `TRAIN_MODEL`.
@@ -251,20 +258,29 @@ and samples within each source dataset:
 
 ```sh
 python dataset/sample_splits.py \
-    --input-dir /scratch/engin_root/$USER/decisionphase/decision-llvm10 \
-    --output-dir /scratch/engin_root/$USER/decisionphase/decision-llvm10-10pct \
+    --input-dir $SCRATCH/decisionphase/decision-llvm10 \
+    --output-dir $SCRATCH/decisionphase/decision-llvm10-10pct \
     --fraction 0.1 --seed 3407
 ```
 
-The trainer saves every 1,500 optimizer steps and keeps the two newest
-checkpoints. Slurm sends `SIGTERM` five minutes before the job limit, and
-Transformers' JIT checkpoint handler saves at the next training step and
-stops training. A time-limited job may not have time to finish calibration,
-test evaluation, or writing the final `decision_model` export, but its trainer
-checkpoint is written under `trainer_state/checkpoint-<step>`. To resume, set
-`TRAIN_RESUME_FROM_CHECKPOINT` to that checkpoint directory when submitting
-again. For example, a four-hour run can be requested with
-`sbatch --time=04:00:00 --export=ALL,TRAIN_VENV="$HOME/venvs/decisionphase" training/train.sbatch`.
+#### Resuming a run
+
+The trainer saves a checkpoint every 500 optimizer steps and keeps the two
+newest. Slurm also sends `SIGTERM` five minutes before the job limit, and
+Transformers' JIT checkpoint handler then saves at the next training step and
+stops. To continue, submit the same command again: the batch script picks up the
+newest complete checkpoint in the output directory. You can queue the second job
+right away, and it will start when the first one ends:
+
+```sh
+sbatch --dependency=afterany:<first job id> \
+    --export=ALL,TRAIN_VENV=/absolute/path/to/venv training/train.sbatch
+```
+
+Keep `TRAIN_MODEL`, `TRAIN_DATA_DIR` and `TRAIN_EPOCHS` the same in both jobs.
+Calibration, test evaluation, `metrics.json` and the final `decision_model` only
+happen in the job that finishes training. To start over instead of resuming, set
+a new `TRAIN_OUTPUT_DIR`.
 
 ### Regenerating the data
 
