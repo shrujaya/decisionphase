@@ -176,7 +176,7 @@ def main():
         fp16=not use_bf16,
         logging_steps=10,
         save_strategy="steps",
-        save_steps=1500,
+        save_steps=500,  # about every 40 minutes on an RTX 6000
         save_total_limit=2,
         enable_jit_checkpoint=True,
         report_to=args.report_to,
@@ -203,6 +203,14 @@ def main():
 
     print("Starting fine-tuning...", flush=True)
     train_result = trainer.train(resume_from_checkpoint=args.resume_from_checkpoint)
+    if trainer.state.global_step < trainer.state.max_steps:
+        # Stopped by the job's time limit: do not calibrate or export a half-trained model.
+        print(
+            f"Stopped at step {trainer.state.global_step} of {trainer.state.max_steps}. "
+            "Submit the same job again to continue from the last checkpoint.",
+            flush=True,
+        )
+        return
 
     # Fit the decision probabilities using validation data only. Keep the test
     # set untouched until the final evaluation below.

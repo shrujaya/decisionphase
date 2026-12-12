@@ -8,7 +8,8 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --gres=gpu:rtx_pro_6000_blackwell:1
 #SBATCH --mem=32G
-#SBATCH --time=16:00:00
+# The class account allows 8 hours per job. A full run needs two: submit this again to continue.
+#SBATCH --time=08:00:00
 # Send SIGTERM five minutes before the time limit so Transformers can save a checkpoint.
 #SBATCH --signal=TERM@300
 #SBATCH --output=%x-%j.log
@@ -29,11 +30,17 @@ if [[ ! -f "$TRAIN_VENV/bin/activate" ]]; then
 fi
 source "$TRAIN_VENV/bin/activate"
 
-scratch_dir="/scratch/engin_root/$USER/decisionphase"
+# Not everyone has an engin_root scratch directory, so fall back to the class one.
+if [[ -d "/scratch/engin_root/$USER" ]]; then
+    scratch_dir="/scratch/engin_root/$USER/decisionphase"
+else
+    scratch_dir="/scratch/cse583f26_class_root/cse583f26_class/$USER/decisionphase"
+fi
 data_dir="${TRAIN_DATA_DIR:-$scratch_dir/decision-llvm10}"
-# Named after the base model, so runs with different models do not overwrite each other.
+# Named after the base model and the data, so different runs do not overwrite or resume each other.
 model_name="$(basename "${TRAIN_MODEL:-llm-compiler-7b}")"
-output_dir="${TRAIN_OUTPUT_DIR:-$scratch_dir/models/$model_name-llvm10}"
+data_name="$(basename "$data_dir")"
+output_dir="${TRAIN_OUTPUT_DIR:-$scratch_dir/models/$model_name-${data_name#decision-}}"
 epochs="${TRAIN_EPOCHS:-1}"
 export HF_HUB_CACHE="${HF_HUB_CACHE:-$scratch_dir/huggingface/hub}"
 export HF_XET_CACHE="${HF_XET_CACHE:-$scratch_dir/huggingface/xet}"
@@ -76,8 +83,21 @@ if [[ -n "${TRAIN_WANDB_PROJECT:-}" ]]; then
     mkdir -p "$WANDB_DIR"
     train_args+=(--report-to wandb --run-name "${TRAIN_RUN_NAME:-$(basename "$output_dir")-$SLURM_JOB_ID}")
 fi
-if [[ -n "${TRAIN_RESUME_FROM_CHECKPOINT:-}" ]]; then
-    train_args+=(--resume-from-checkpoint "$TRAIN_RESUME_FROM_CHECKPOINT")
+# Continue from the newest complete checkpoint in the output directory, if there is one.
+resume="${TRAIN_RESUME_FROM_CHECKPOINT:-}"
+if [[ -z "$resume" && -d "$output_dir/trainer_state" ]]; then
+    while IFS= read -r checkpoint; do
+        # Skip checkpoints that were cut off while saving.
+        if [[ -s "$checkpoint/trainer_state.json" && ! -e "$checkpoint/checkpoint-is-incomplete.txt" ]]; then
+            resume="$checkpoint"
+        fi
+    done < <(find "$output_dir/trainer_state" -maxdepth 1 -type d -name 'checkpoint-*' | sort -V)
+fi
+if [[ -n "$resume" ]]; then
+    echo "Resuming from $resume"
+    train_args+=(--resume-from-checkpoint "$resume")
+else
+    echo "Starting a new run in $output_dir"
 fi
 
 srun python -u training/train_decision.py \
