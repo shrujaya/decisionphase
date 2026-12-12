@@ -8,4 +8,5 @@ transformers==5.17.0
 trl==1.15.0
 datasets==4.8.5
 bitsandbytes==0.50.2
+wandb
 pytest

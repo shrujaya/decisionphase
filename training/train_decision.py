@@ -6,11 +6,11 @@ import random
 import time
 from pathlib import Path
 
+from unsloth import DecisionTrainer, FastDecisionModel
+
 import torch
 from datasets import load_dataset
-from transformers import TrainingArguments
-
-from unsloth import DecisionTrainer, FastDecisionModel
+from transformers import TrainerCallback, TrainingArguments
 
 
 def parse_args():
@@ -30,6 +30,28 @@ def parse_args():
     parser.add_argument("--learning-rate", type=float, default=2e-4)
     parser.add_argument("--head-learning-rate", type=float, default=1e-4)
     parser.add_argument("--seed", type=int, default=3407)
+    parser.add_argument(
+        "--resume-from-checkpoint",
+        help="Resume trainer state from a checkpoint directory.",
+    )
+    parser.add_argument(
+        "--report-to",
+        default="none",
+        help='Where to send training logs, for example "wandb" (default: none).',
+    )
+    parser.add_argument("--run-name", help="Run name shown in W&B.")
+    parser.add_argument(
+        "--eval-every",
+        type=int,
+        default=0,
+        help="Check validation accuracy every this many steps, and once at step 25 (default: off).",
+    )
+    parser.add_argument(
+        "--eval-rows",
+        type=int,
+        default=200,
+        help="Validation records used by --eval-every checks.",
+    )
     return parser.parse_args()
 
 
@@ -39,7 +61,10 @@ def load_jsonl(path):
         raise FileNotFoundError(f"Dataset file not found: {path}")
     # Hugging Face Datasets parses each JSONL line into a row. Decision-model
     # questions/gold may be dictionaries or JSON strings, both are supported.
-    return list(load_dataset("json", data_files=str(path), split="train"))
+    rows = list(load_dataset("json", data_files=str(path), split="train"))
+    if not rows:
+        raise ValueError(f"Dataset file contains no rows: {path}")
+    return rows
 
 
 def build_items(rows, tokenizer, model, label):
@@ -63,6 +88,30 @@ def metrics_for(model, tokenizer, items):
     }
 
 
+class ValidationAccuracy(TrainerCallback):
+    """Score a fixed validation subset during training and log it as eval/accuracy."""
+
+    def __init__(self, model, tokenizer, items, every):
+        self.model, self.tokenizer, self.items, self.every = model, tokenizer, items, every
+        self.trainer = None
+
+    def on_step_end(self, args, state, control, **kwargs):
+        step = state.global_step
+        if self.trainer is None or not (step == 25 or step % self.every == 0):
+            return
+        started = time.time()
+        try:
+            metrics = metrics_for(self.model, self.tokenizer, self.items)
+        except Exception as error:  # noqa: BLE001 - never stop training for a progress check
+            print(f"Validation check failed at step {step}, turning it off: {error!r}", flush=True)
+            self.trainer = None
+            return
+        logs = {f"eval_{key}": value for key, value in metrics.items()}
+        logs["eval_seconds"] = round(time.time() - started, 1)
+        print(f"Step {step} validation subset: {logs}", flush=True)
+        self.trainer.log(logs)
+
+
 def main():
     args = parse_args()
     started = time.time()
@@ -74,6 +123,10 @@ def main():
 
     print(f"GPU: {torch.cuda.get_device_name(0)}", flush=True)
     print(f"PyTorch: {torch.__version__}; CUDA: {torch.version.cuda}", flush=True)
+
+    train_rows = load_jsonl(args.train)
+    validation_rows = load_jsonl(args.validation)
+    test_rows = load_jsonl(args.test)
 
     output_dir = Path(args.output).expanduser().resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -90,10 +143,6 @@ def main():
 
     print(f"Loading base model: {args.model}", flush=True)
     model, tokenizer = FastDecisionModel.from_pretrained(args.model, **model_kwargs)
-
-    train_rows = load_jsonl(args.train)
-    validation_rows = load_jsonl(args.validation)
-    test_rows = load_jsonl(args.test)
 
     train_items = build_items(train_rows, tokenizer, model, "train")
     validation_items = build_items(validation_rows, tokenizer, model, "validation")
@@ -126,9 +175,12 @@ def main():
         bf16=use_bf16,
         fp16=not use_bf16,
         logging_steps=10,
-        save_strategy="epoch",
+        save_strategy="steps",
+        save_steps=1500,
         save_total_limit=2,
-        report_to="none",
+        enable_jit_checkpoint=True,
+        report_to=args.report_to,
+        run_name=args.run_name,
         seed=args.seed,
         data_seed=args.seed,
         remove_unused_columns=False,
@@ -141,9 +193,16 @@ def main():
         head_learning_rate=args.head_learning_rate,
         args=training_args,
     )
+    if args.eval_every > 0:
+        subset = random.Random(args.seed).sample(
+            validation_items, min(args.eval_rows, len(validation_items))
+        )
+        checker = ValidationAccuracy(model, tokenizer, subset, args.eval_every)
+        trainer.add_callback(checker)
+        checker.trainer = trainer
 
     print("Starting fine-tuning...", flush=True)
-    train_result = trainer.train()
+    train_result = trainer.train(resume_from_checkpoint=args.resume_from_checkpoint)
 
     # Fit the decision probabilities using validation data only. Keep the test
     # set untouched until the final evaluation below.
@@ -193,6 +252,19 @@ def main():
         json.dump(result, f, indent=2)
 
     print(json.dumps(result, indent=2), flush=True)
+
+    if "wandb" in args.report_to:
+        import wandb
+
+        if wandb.run is not None:
+            # Baseline, calibration and test results go in the run summary next to the loss curves.
+            for key, value in result.items():
+                if isinstance(value, dict):
+                    for name, number in value.items():
+                        wandb.run.summary[f"{key}/{name}"] = number
+                else:
+                    wandb.run.summary[key] = value
+            wandb.finish()
     print(f"Saved decision model to: {output_dir / 'decision_model'}", flush=True)
 
 
