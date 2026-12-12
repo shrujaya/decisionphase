@@ -200,10 +200,17 @@ SHA-256 checksums:
 ### Submit on Slurm
 
 The generated decision splits are ignored by Git; the source CSVs in this
-repository are not the JSONL files used for training. Download and extract the
-decision-splits release above into `data/compiler_r1/` on the cluster, then
-install `training/requirements.txt` in a Python 3.12 environment with a
-CUDA-compatible PyTorch build. From the repository root, submit with:
+repository are not the JSONL files used for training. On Great Lakes, put the
+data-v3 splits in shared scratch, where the batch script looks for them:
+
+```sh
+mkdir -p /scratch/engin_root/$USER/decisionphase
+curl -L -O https://github.com/shrujaya/decisionphase/releases/download/data-v3/decisionphase-fe4ef04-decision-splits-llvm10.zip
+unzip decisionphase-fe4ef04-decision-splits-llvm10.zip -d /scratch/engin_root/$USER/decisionphase/
+```
+
+Then install `training/requirements.txt` in a Python 3.12 environment with a
+CUDA-compatible PyTorch build and submit from the repository root:
 
 ```sh
 sbatch --export=ALL,TRAIN_VENV=/absolute/path/to/venv training/train.sbatch
@@ -211,44 +218,43 @@ sbatch --export=ALL,TRAIN_VENV=/absolute/path/to/venv training/train.sbatch
 
 `TRAIN_VENV` must name the environment directory (containing `bin/activate`).
 The batch script checks that the environment and all three non-empty split
-files exist before starting. `TRAIN_DATA_DIR` and `TRAIN_OUTPUT_DIR` can point
-to shared scratch to avoid home-directory storage limits. The checked release
-splits have been staged at `/scratch/engin_root/$USER/decisionphase/decision`
-on this Great Lakes account. Its settings target the A40 `spgpu`
-partition; the `gpu` partition assigned a V100 in testing, which is not
-supported by the installed PyTorch 2.11 CUDA 12.8 build. The script also adds
-the Python 3.12 module's headers to `CPATH` so Triton can compile its kernels.
-Adjust the account, partition, GPU, memory and time directives for other
-clusters or current allocation limits. The checked-in two-hour request is not
-a guarantee that a full two-epoch run will finish within that allocation.
+files exist before starting. It also adds the Python 3.12 module's headers to
+`CPATH` so Triton can compile its kernels. By default it trains
+`facebook/llm-compiler-7b` for one epoch on all of the data-v3 splits, on one RTX
+PRO 6000 with 32 GB of host RAM and a 16-hour limit. That is about 8,200
+optimizer steps. An earlier run on that GPU took about 4.4 seconds per step, so
+expect roughly 10 hours of training and an hour of evaluation. Adjust the
+account, partition, GPU, memory and time directives for other clusters; the
+`gpu` partition assigned a V100 in testing, which the installed PyTorch 2.11
+CUDA 12.8 build does not support.
+
+Add these to `--export` to change a run:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `TRAIN_MODEL` | `facebook/llm-compiler-7b` | Base model to fine-tune |
+| `TRAIN_DATA_DIR` | `decision-llvm10` in scratch | Directory with the three split files |
+| `TRAIN_OUTPUT_DIR` | `models/<model name>-llvm10` in scratch | Where checkpoints, the model and `metrics.json` go |
+| `TRAIN_EPOCHS` | 1 | Number of epochs |
+| `TRAIN_EVAL_EVERY` | off | Check accuracy on 200 validation rows every this many steps |
+| `TRAIN_WANDB_PROJECT` | off | Log to this Weights & Biases project |
+| `TRAIN_RESUME_FROM_CHECKPOINT` | none | Checkpoint directory to resume from |
+
+To compare base models, keep the data, epochs and other settings the same and
+only change `TRAIN_MODEL`.
 
 The published split files are already split by program, 80/10/10 within each
 source dataset. Keep those boundaries if creating a smaller sample; do not
-randomly split individual JSONL rows.
-
-The recommended initial A40 run uses a deterministic 10% program sample of
-each existing split. Create or recreate it with:
+randomly split individual JSONL rows. For a quick trial, take a deterministic
+10% program sample of each split, which keeps every row for a program together
+and samples within each source dataset:
 
 ```sh
 python dataset/sample_splits.py \
-    --input-dir /scratch/engin_root/$USER/decisionphase/decision \
-    --output-dir /scratch/engin_root/$USER/decisionphase/decision-10pct \
+    --input-dir /scratch/engin_root/$USER/decisionphase/decision-llvm10 \
+    --output-dir /scratch/engin_root/$USER/decisionphase/decision-llvm10-10pct \
     --fraction 0.1 --seed 3407
 ```
-
-This keeps every row for a program together and samples within each source
-dataset. It produces about 41,800 train rows and 5,200 rows in each evaluation
-split. The Slurm script defaults to this subset, one epoch, 32 GB of host RAM,
-and a three-day time limit. Its 10% sample has about 5,228 optimizer steps
-with the current batch settings. This is a practical first allocation, not a
-measured 7B runtime guarantee; the successful smoke test used only a 0.8B
-model and two steps. The full data can be selected with
-`TRAIN_DATA_DIR=/scratch/engin_root/$USER/decisionphase/decision`; set
-`TRAIN_EPOCHS` to adjust the epoch count (the batch script defaults to one).
-The training script's default of two epochs on all data has about 104,500
-optimizer steps and may exceed the A40 partition's 14-day maximum. The job
-also places the model cache and output under shared scratch by default; set
-`TRAIN_OUTPUT_DIR` to change the output location.
 
 The trainer saves every 1,500 optimizer steps and keeps the two newest
 checkpoints. Slurm sends `SIGTERM` five minutes before the job limit, and

@@ -1,14 +1,14 @@
 #!/bin/bash
 #SBATCH --job-name=training
 #SBATCH --account=cse583f26_class
-# A40 supports the installed CUDA 12.8 PyTorch build; the gpu partition uses V100s.
-#SBATCH --partition=spgpu
+# RTX 6000 supports the installed CUDA 12.8 PyTorch build; the gpu partition uses V100s.
+#SBATCH --partition=gpu-rtx6000
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
-#SBATCH --gres=gpu:a40:1
+#SBATCH --gres=gpu:rtx_pro_6000_blackwell:1
 #SBATCH --mem=32G
-#SBATCH --time=3-00:00:00
+#SBATCH --time=16:00:00
 # Send SIGTERM five minutes before the time limit so Transformers can save a checkpoint.
 #SBATCH --signal=TERM@300
 #SBATCH --output=%x-%j.log
@@ -30,8 +30,10 @@ fi
 source "$TRAIN_VENV/bin/activate"
 
 scratch_dir="/scratch/engin_root/$USER/decisionphase"
-data_dir="${TRAIN_DATA_DIR:-$scratch_dir/decision-10pct}"
-output_dir="${TRAIN_OUTPUT_DIR:-$scratch_dir/models/decision-10pct}"
+data_dir="${TRAIN_DATA_DIR:-$scratch_dir/decision-llvm10}"
+# Named after the base model, so runs with different models do not overwrite each other.
+model_name="$(basename "${TRAIN_MODEL:-llm-compiler-7b}")"
+output_dir="${TRAIN_OUTPUT_DIR:-$scratch_dir/models/$model_name-llvm10}"
 epochs="${TRAIN_EPOCHS:-1}"
 export HF_HUB_CACHE="${HF_HUB_CACHE:-$scratch_dir/huggingface/hub}"
 export HF_XET_CACHE="${HF_XET_CACHE:-$scratch_dir/huggingface/xet}"
