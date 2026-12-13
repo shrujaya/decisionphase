@@ -43,6 +43,12 @@ model_name="$(basename "${TRAIN_MODEL:-llm-compiler-7b}")"
 data_name="$(basename "$data_dir")"
 output_dir="${TRAIN_OUTPUT_DIR:-$scratch_dir/models/$model_name-${data_name#decision-}}"
 epochs="${TRAIN_EPOCHS:-1}"
+
+# A queued follow-up job has nothing left to do once a run has written its final metrics.
+if [[ -s "$output_dir/metrics.json" ]]; then
+    echo "Training already finished: $output_dir/metrics.json exists. Set a new TRAIN_OUTPUT_DIR to start over."
+    exit 0
+fi
 export HF_HUB_CACHE="${HF_HUB_CACHE:-$scratch_dir/huggingface/hub}"
 export HF_XET_CACHE="${HF_XET_CACHE:-$scratch_dir/huggingface/xet}"
 mkdir -p "$HF_HUB_CACHE" "$HF_XET_CACHE"
