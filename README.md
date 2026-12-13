@@ -180,6 +180,7 @@ model trained on those, or the other way around.
 | [`decisionphase-68f8f81-decision-splits.zip`](https://github.com/shrujaya/decisionphase/releases/download/data-v1/decisionphase-68f8f81-decision-splits.zip) | 40.9 MB (3.1 GB unzipped) | `decision/train.jsonl`, `validation.jsonl`, `test.jsonl`, `stats.json`: 417,973 / 52,204 / 52,204 rows |
 | [`decisionphase-4e4ad85-decision-splits-no-effect-dropped.zip`](https://github.com/shrujaya/decisionphase/releases/download/data-v2/decisionphase-4e4ad85-decision-splits-no-effect-dropped.zip) | 10.4 MB (435 MB unzipped) | `decision-no-effect-dropped/` with the same four files: 61,083 / 7,584 / 7,569 rows |
 | [`decisionphase-fe4ef04-decision-splits-llvm10.zip`](https://github.com/shrujaya/decisionphase/releases/download/data-v3/decisionphase-fe4ef04-decision-splits-llvm10.zip) | 11.2 MB (469 MB unzipped) | `decision-llvm10/` with the same four files: 65,689 / 8,119 / 8,352 rows |
+| [`decisionphase-fe4ef04-decision-splits-llvm10-50pct.zip`](https://github.com/shrujaya/decisionphase/releases/download/data-v3/decisionphase-fe4ef04-decision-splits-llvm10-50pct.zip) | 6.6 MB (281 MB unzipped) | `decision-llvm10-50pct/` with half of the training programs and the full validation and test splits: 32,731 / 8,119 / 8,352 rows |
 
 Unzip them into `data/compiler_r1/`. The scripts and the training command find
 the first two at their default paths:
@@ -195,21 +196,22 @@ SHA-256 checksums:
 `8341c2f2eb480a403f70e17041655c198347df3f06d42ecfa40a0305a24fd465` (trajectories),
 `1f5fe1518211caf278b3b284a8e139504ca953a016d05c87f6e6b64bd9064009` (decision splits),
 `5bb6d360f02f02d05a7fb0f2fe6fe614b1568379dd7e9daa6710e850a7300bf6` (splits without no-effect passes),
-`5de2c2aa2dba3781be8aea5c2fad178977f23f1f90a97826fe8add14295ac60b` (LLVM 10 splits).
+`5de2c2aa2dba3781be8aea5c2fad178977f23f1f90a97826fe8add14295ac60b` (LLVM 10 splits),
+`4493f038b44c1b5584b5829058881c5fddf1a2e3030d8a9008ba165e459da92d` (LLVM 10 splits, 50% of train).
 
 ### Submit on Slurm
 
 The generated decision splits are ignored by Git; the source CSVs in this
 repository are not the JSONL files used for training. On Great Lakes, put the
-data-v3 splits in shared scratch, where the batch script looks for them:
+50% data-v3 splits in shared scratch, where the batch script looks for them:
 
 ```sh
 SCRATCH=/scratch/cse583f26_class_root/cse583f26_class/$USER
 # If you have a /scratch/engin_root/$USER directory, use that instead:
 # SCRATCH=/scratch/engin_root/$USER
 mkdir -p $SCRATCH/decisionphase
-curl -L -O https://github.com/shrujaya/decisionphase/releases/download/data-v3/decisionphase-fe4ef04-decision-splits-llvm10.zip
-unzip decisionphase-fe4ef04-decision-splits-llvm10.zip -d $SCRATCH/decisionphase/
+curl -L -O https://github.com/shrujaya/decisionphase/releases/download/data-v3/decisionphase-fe4ef04-decision-splits-llvm10-50pct.zip
+unzip decisionphase-fe4ef04-decision-splits-llvm10-50pct.zip -d $SCRATCH/decisionphase/
 ```
 
 The batch script uses `/scratch/engin_root/$USER` if it exists and the class
@@ -226,22 +228,25 @@ sbatch --export=ALL,TRAIN_VENV=/absolute/path/to/venv training/train.sbatch
 The batch script checks that the environment and all three non-empty split
 files exist before starting. It also adds the Python 3.12 module's headers to
 `CPATH` so Triton can compile its kernels. By default it trains
-`facebook/llm-compiler-7b` for one epoch on all of the data-v3 splits, on one RTX
-PRO 6000 with 32 GB of host RAM and an 8-hour limit, the most the class account
-allows. That is about 8,200 optimizer steps. An earlier run on that GPU took
-about 4.4 seconds per step, so expect roughly 10 hours of training and an hour
-of evaluation, which takes two jobs (see [below](#resuming-a-run)). Adjust the
-account, partition, GPU, memory and time directives for other clusters; the
-`gpu` partition assigned a V100 in testing, which the installed PyTorch 2.11
-CUDA 12.8 build does not support.
+`facebook/llm-compiler-7b` for one epoch on the 50% data-v3 splits, with 64 GB of
+host RAM and an 8-hour limit, the most the class account allows. It starts on
+either a 40 GB A100 slice (`gpu_mig40`) or an RTX PRO 6000 (`gpu-rtx6000`),
+whichever opens first. That is about 4,100 optimizer steps. An earlier run on an
+RTX 6000 took about 4.4 seconds per step, so expect roughly 5 hours of training
+and an hour of evaluation there. The A100 slice has not been timed yet and should
+be slower, so a run may take two or three jobs (see [below](#resuming-a-run)).
+To train on all of the data, set `TRAIN_DATA_DIR` to the full `decision-llvm10`
+splits. Adjust the account, partition, GPU, memory and time directives for other
+clusters; the `gpu` partition assigned a V100 in testing, which the installed
+PyTorch 2.11 CUDA 12.8 build does not support.
 
 Add these to `--export` to change a run:
 
 | Variable | Default | What it does |
 |---|---|---|
 | `TRAIN_MODEL` | `facebook/llm-compiler-7b` | Base model to fine-tune |
-| `TRAIN_DATA_DIR` | `decision-llvm10` in scratch | Directory with the three split files |
-| `TRAIN_OUTPUT_DIR` | `models/<model name>-<data name>` in scratch, such as `llm-compiler-7b-llvm10` | Where checkpoints, the model and `metrics.json` go |
+| `TRAIN_DATA_DIR` | `decision-llvm10-50pct` in scratch | Directory with the three split files |
+| `TRAIN_OUTPUT_DIR` | `models/<model name>-<data name>` in scratch, such as `llm-compiler-7b-llvm10-50pct` | Where checkpoints, the model and `metrics.json` go |
 | `TRAIN_EPOCHS` | 1 | Number of epochs |
 | `TRAIN_EVAL_EVERY` | off | Check accuracy on 200 validation rows every this many steps |
 | `TRAIN_WANDB_PROJECT` | off | Log to this Weights & Biases project |
@@ -252,9 +257,11 @@ only change `TRAIN_MODEL`.
 
 The published split files are already split by program, 80/10/10 within each
 source dataset. Keep those boundaries if creating a smaller sample; do not
-randomly split individual JSONL rows. For a quick trial, take a deterministic
-10% program sample of each split, which keeps every row for a program together
-and samples within each source dataset:
+randomly split individual JSONL rows. The 50% set was made with
+`dataset/sample_splits.py --fraction 0.5 --seed 3407`, then its validation and
+test files were replaced with the full ones. For a quick trial, download the full
+LLVM 10 splits and take a deterministic 10% program sample of each one, which
+keeps every row for a program together and samples within each source dataset:
 
 ```sh
 python dataset/sample_splits.py \
