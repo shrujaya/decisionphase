@@ -21,8 +21,9 @@ sys.path.insert(0, str(SCRIPT_DIR))
 
 from run_decision_model import (  # noqa: E402
     MAX_INFERENCE_PASSES,
-    add_stop_arguments,
+    add_inference_options,
     request_decision,
+    request_decision_ranked,
     run_inference,
 )
 
@@ -39,9 +40,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--request-timeout", type=float, default=300.0)
     parser.add_argument("--max-programs", type=int,
                         help="Optional limit for a smoke run; default evaluates the full split")
-    parser.add_argument("--max-passes", type=int, default=MAX_INFERENCE_PASSES,
-                        help=f"Stop after this many passes (maximum {MAX_INFERENCE_PASSES})")
-    add_stop_arguments(parser)
+    add_inference_options(parser)
     args = parser.parse_args()
     args.programs = args.programs.expanduser().resolve()
     args.out = args.out.expanduser().resolve()
@@ -194,6 +193,11 @@ def main() -> int:
     if todo:
         import compiler_gym
 
+        requester = (
+            request_decision_ranked
+            if (args.no_repeat or args.retry_no_effect)
+            else request_decision
+        )
         with compiler_gym.make("llvm-v0") as env:
             install_datasets(env, todo)
             for index, program in enumerate(todo, start=1):
@@ -201,7 +205,7 @@ def main() -> int:
                 try:
                     result = run_inference(
                         env,
-                        lambda state: request_decision(
+                        lambda state: requester(
                             args.decision_url,
                             state,
                             args.request_timeout,
@@ -210,6 +214,8 @@ def main() -> int:
                         benchmark=program,
                         max_passes=args.max_passes,
                         allow_stop=args.allow_stop,
+                        no_repeat=args.no_repeat,
+                        retry_no_effect=args.retry_no_effect,
                     )
                 except (RuntimeError, ValueError, OSError, urllib.error.URLError) as error:
                     result = {"program": program, "error": f"{type(error).__name__}: {error}"}
@@ -234,6 +240,8 @@ def main() -> int:
         "programs_requested": len(programs),
         "results_jsonl": str(args.out),
         "max_passes": args.max_passes,
+        "no_repeat": args.no_repeat,
+        "retry_no_effect": args.retry_no_effect,
         **({"allow_stop": args.allow_stop} if args.allow_stop is not None else {}),
     })
     args.summary.parent.mkdir(parents=True, exist_ok=True)

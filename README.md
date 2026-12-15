@@ -161,7 +161,10 @@ The driver builds each prompt with the same state formatter used for training,
 asks the model for its next pass, applies it in CompilerGym, and refreshes the
 features. It stops when the model chooses `stop` or after 30 passes. Pass
 `--no-stop` (or start `training/serve_decision.py` with `--no-stop`) to remove
-`stop` from the candidate options so inference runs up to `--max-passes` passes.
+`stop` from the candidate options so inference runs up to `--max-passes` passes,
+`--no-repeat` to pick the 2nd highest-rated choice when the top choice repeats
+the previous pass, and `--retry-no-effect` to roll back via `env.fork()` and
+try the 2nd choice when a pass leaves all 56 AutoPhase features unchanged.
 The JSON result includes the applied sequence, starting/`-Oz`/final instruction
 counts, and CompilerGym OverOz. The inference endpoint is published on localhost
 port 8765; keep it running while the driver runs. Set `HF_TOKEN` if the
@@ -203,8 +206,9 @@ EVAL_OUTPUT=/scratch/engin_root/$USER/decisionphase/eval-data/decision-model-res
 The job defaults to the checkpoint at
 `models/llm-compiler-7b-llvm10-50pct/decision_model`; override it with
 `EVAL_CHECKPOINT` if needed. Set `EVAL_OUTPUT` to place the results elsewhere,
-and `EVAL_NO_STOP=1` to run without the `stop` option (`EVAL_MAX_PASSES` overrides
-the 30-pass cap).
+`EVAL_NO_STOP=1` to run without the `stop` option (`EVAL_MAX_PASSES` overrides
+the 30-pass cap), and `EVAL_NO_REPEAT=1` / `EVAL_RETRY_NO_EFFECT=1` to enable
+those inference fallbacks.
 
 ## Extracting AutoPhase features
 

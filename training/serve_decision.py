@@ -86,11 +86,22 @@ class DecisionHandler(BaseHTTPRequestHandler):
             )
             if not allowed:
                 raise ValueError(f"model returned an unknown next pass: {answer!r}")
+            probabilities = prediction["next_pass"].get("probabilities") or {answer: 1.0}
+            ranked = [
+                option
+                for option, _ in sorted(
+                    probabilities.items(),
+                    key=lambda item: (-float(item[1]), item[0] != answer, item[0]),
+                )
+                if isinstance(option, str) and (option in PASSES or (allow_stop and option == STOP))
+            ]
+            if not ranked or ranked[0] != answer:
+                ranked = [answer] + [option for option in ranked if option != answer]
         except Exception as error:  # noqa: BLE001 - return a logged inference failure, not a bad action
             traceback.print_exc(file=sys.stderr)
             self._send_json(500, {"error": f"{type(error).__name__}: {error}"})
             return
-        self._send_json(200, {"answer": answer})
+        self._send_json(200, {"answer": answer, "ranked": ranked})
 
     def log_message(self, format: str, *args) -> None:
         print(f"inference server: {format % args}", file=sys.stderr, flush=True)

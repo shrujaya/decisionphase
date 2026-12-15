@@ -92,6 +92,8 @@ def test_parse_args_stop_and_max_passes(tmp_path, monkeypatch):
     default_args = parse_args()
     assert default_args.allow_stop is None
     assert default_args.max_passes == 30
+    assert default_args.no_repeat is False
+    assert default_args.retry_no_effect is False
 
     monkeypatch.setattr(
         sys,
@@ -103,6 +105,8 @@ def test_parse_args_stop_and_max_passes(tmp_path, monkeypatch):
             "--out",
             str(out),
             "--no-stop",
+            "--no-repeat",
+            "--retry-no-effect",
             "--max-passes",
             "15",
         ],
@@ -110,3 +114,5 @@ def test_parse_args_stop_and_max_passes(tmp_path, monkeypatch):
     custom_args = parse_args()
     assert custom_args.allow_stop is False
     assert custom_args.max_passes == 15
+    assert custom_args.no_repeat is True
+    assert custom_args.retry_no_effect is True

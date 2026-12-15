@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import sys
 from pathlib import Path
@@ -19,6 +20,7 @@ from run_decision_model import (
     MAX_INFERENCE_PASSES,
     parse_args,
     request_decision,
+    request_decision_ranked,
     run_inference,
 )
 
@@ -29,12 +31,21 @@ class FeatureObservation(list):
 
 
 class FakeEnv:
-    def __init__(self):
+    def __init__(self, no_effect_passes=()):
         self.count = 5
         self.oz_count = 3
         self.action_space = type("ActionSpace", (), {
-            "names": [compilergym_action("mem2reg"), compilergym_action("instcombine")]
+            "names": [
+                compilergym_action("mem2reg"),
+                compilergym_action("instcombine"),
+                compilergym_action("dce"),
+                compilergym_action("gvn"),
+            ]
         })()
+        self.no_effect_actions = {
+            self.action_space.names.index(compilergym_action(name))
+            for name in no_effect_passes
+        }
         self.observation = self._observation()
         self.actions_applied = []
 
@@ -53,9 +64,16 @@ class FakeEnv:
     def make_benchmark(self, path):
         return path
 
+    def fork(self):
+        return copy.deepcopy(self)
+
+    def close(self):
+        pass
+
     def step(self, action):
         self.actions_applied.append(action)
-        self.count = max(0, self.count - 1)
+        if action not in self.no_effect_actions:
+            self.count = max(0, self.count - 1)
         self.observation = self._observation()
         return None, None, False, {}
 
@@ -162,3 +180,118 @@ def test_parse_args_stop_flags(monkeypatch):
         sys, "argv", ["run_decision_model.py", "--benchmark", "benchmark://npb-v0/1", "--allow-stop"]
     )
     assert parse_args().allow_stop is True
+    assert parse_args().no_repeat is False
+    assert parse_args().retry_no_effect is False
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_decision_model.py",
+            "--benchmark",
+            "benchmark://npb-v0/1",
+            "--no-repeat",
+            "--retry-no-effect",
+        ],
+    )
+    args = parse_args()
+    assert args.no_repeat is True
+    assert args.retry_no_effect is True
+
+
+def test_no_repeat_picks_second_choice_including_stop():
+    env = FakeEnv()
+    rankings = iter((
+        ["mem2reg", "instcombine"],
+        ["mem2reg", "instcombine"],
+        ["instcombine", "stop"],
+    ))
+    result = run_inference(
+        env,
+        lambda state: next(rankings),
+        benchmark="benchmark://toy-v0/program",
+        no_repeat=True,
+    )
+
+    assert result["passes"] == ["mem2reg", "instcombine"]
+    assert result["stop_reason"] == "model_stop"
+    assert result["steps"][1]["reranked_no_repeat"] is True
+
+
+def test_retry_no_effect_rolls_back_and_applies_second_choice():
+    env = FakeEnv(no_effect_passes=("dce",))
+    rankings = iter((
+        ["dce", "mem2reg"],
+        ["dce", "stop"],
+    ))
+    result = run_inference(
+        env,
+        lambda state: next(rankings),
+        benchmark="benchmark://toy-v0/program",
+        retry_no_effect=True,
+    )
+
+    assert result["passes"] == ["mem2reg"]
+    assert result["stop_reason"] == "model_stop"
+    assert result["steps"][0]["retried_no_effect_from"] == "dce"
+    assert env.actions_applied == [0]  # only mem2reg was committed to env
+
+
+def test_retry_no_effect_keeps_second_choice_if_both_have_no_effect():
+    env = FakeEnv(no_effect_passes=("dce", "gvn"))
+    result = run_inference(
+        env,
+        lambda state: ["dce", "gvn"],
+        benchmark="benchmark://toy-v0/program",
+        max_passes=1,
+        retry_no_effect=True,
+    )
+
+    assert result["passes"] == ["gvn"]
+    assert result["steps"][0]["retried_no_effect_from"] == "dce"
+    assert env.actions_applied == [3]  # dce rolled back, gvn kept
+
+
+def test_no_repeat_and_retry_no_effect_combine():
+    env = FakeEnv(no_effect_passes=("dce",))
+    rankings = iter((
+        ["mem2reg", "instcombine"],
+        ["mem2reg", "dce", "instcombine"],
+    ))
+    result = run_inference(
+        env,
+        lambda state: next(rankings),
+        benchmark="benchmark://toy-v0/program",
+        max_passes=2,
+        no_repeat=True,
+        retry_no_effect=True,
+    )
+
+    assert result["passes"] == ["mem2reg", "instcombine"]
+    assert result["steps"][1]["reranked_no_repeat"] is True
+    assert result["steps"][1]["retried_no_effect_from"] == "dce"
+
+
+def test_request_decision_ranked_reads_ranking_and_falls_back():
+    responses = iter((
+        b'{"answer": "mem2reg", "ranked": ["mem2reg", "instcombine", "stop"]}',
+        b'{"answer": "mem2reg"}',
+    ))
+
+    class FakeResponse:
+        def __init__(self, body):
+            self._body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return self._body
+
+    with patch("urllib.request.urlopen", side_effect=lambda req, timeout: FakeResponse(next(responses))):
+        assert request_decision_ranked("http://127.0.0.1:8765/predict", "s", 10.0) == [
+            "mem2reg", "instcombine", "stop"
+        ]
+        assert request_decision_ranked("http://127.0.0.1:8765/predict", "s", 10.0) == ["mem2reg"]

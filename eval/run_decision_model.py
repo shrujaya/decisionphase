@@ -10,7 +10,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, List, Optional, Sequence, Union
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parent
@@ -48,6 +48,23 @@ def add_stop_arguments(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def add_inference_options(parser: argparse.ArgumentParser) -> None:
+    """Add shared pass-budget, stop, repeat, and no-effect fallback options."""
+    parser.add_argument("--max-passes", type=int, default=MAX_INFERENCE_PASSES,
+                        help=f"Stop after this many passes (maximum {MAX_INFERENCE_PASSES})")
+    parser.add_argument(
+        "--no-repeat",
+        action="store_true",
+        help="If the top choice repeats the previous step's pass, pick the 2nd choice instead",
+    )
+    parser.add_argument(
+        "--retry-no-effect",
+        action="store_true",
+        help="If a pass leaves all 56 AutoPhase features unchanged, roll back and try the 2nd choice",
+    )
+    add_stop_arguments(parser)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
@@ -55,11 +72,9 @@ def parse_args() -> argparse.Namespace:
     source.add_argument("--ir-file", type=Path, help="Local LLVM .ll file to load in CompilerGym")
     parser.add_argument("--decision-url", default="http://127.0.0.1:8765/predict",
                         help="Model server endpoint")
-    parser.add_argument("--max-passes", type=int, default=MAX_INFERENCE_PASSES,
-                        help=f"Stop after this many passes (maximum {MAX_INFERENCE_PASSES})")
     parser.add_argument("--request-timeout", type=float, default=300.0,
                         help="Seconds to wait for each model decision")
-    add_stop_arguments(parser)
+    add_inference_options(parser)
     args = parser.parse_args()
     if not 1 <= args.max_passes <= MAX_INFERENCE_PASSES:
         parser.error(f"--max-passes must be between 1 and {MAX_INFERENCE_PASSES}")
@@ -72,12 +87,12 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def request_decision(
+def _post_predict(
     url: str,
     state: str,
     timeout: float,
     allow_stop: Optional[bool] = None,
-) -> str:
+) -> dict:
     payload_dict: dict = {"state": state}
     if allow_stop is not None:
         payload_dict["allow_stop"] = allow_stop
@@ -96,22 +111,75 @@ def request_decision(
         raise RuntimeError(f"Decision server returned HTTP {error.code}: {detail}") from error
     except urllib.error.URLError as error:
         raise RuntimeError(f"Could not reach decision server at {url}: {error.reason}") from error
+    if not isinstance(payload, dict) or not isinstance(payload.get("answer"), str):
+        raise RuntimeError(f"Decision server returned an invalid response: {payload!r}")
+    return payload
+
+
+def request_decision(
+    url: str,
+    state: str,
+    timeout: float,
+    allow_stop: Optional[bool] = None,
+) -> str:
+    return _post_predict(url, state, timeout, allow_stop=allow_stop)["answer"]
+
+
+def request_decision_ranked(
+    url: str,
+    state: str,
+    timeout: float,
+    allow_stop: Optional[bool] = None,
+) -> List[str]:
+    payload = _post_predict(url, state, timeout, allow_stop=allow_stop)
+    ranked = payload.get("ranked")
+    if ranked is None:
+        return [payload["answer"]]
+    if not isinstance(ranked, list) or not ranked or not all(isinstance(x, str) for x in ranked):
+        raise RuntimeError(f"Decision server returned invalid ranked choices: {ranked!r}")
+    return ranked
+
+
+def _validate_choice(choice: str, allow_stop: Optional[bool]) -> None:
+    if choice == STOP:
+        if allow_stop is False:
+            raise ValueError("Model selected 'stop' when allow_stop is disabled")
+        return
+    if choice not in PASSES:
+        raise ValueError(f"Model selected unknown pass {choice!r}")
+
+
+def _apply_pass(env, actions: dict, pass_name: str) -> dict:
+    action = compilergym_action(pass_name)
+    if action not in actions:
+        raise ValueError(
+            f"Model selected {pass_name!r}, but CompilerGym has no action {action!r}"
+        )
+    _, _, done, info = env.step(actions[action])
+    if done:
+        raise RuntimeError(
+            f"CompilerGym ended the episode after {pass_name!r}: {info}"
+        )
+    return read_features(env.observation)
+
+
+def _try_pass_on_fork(env, actions: dict, pass_name: str) -> dict:
+    trial_env = env.fork()
     try:
-        answer = payload["answer"]
-    except (KeyError, TypeError) as error:
-        raise RuntimeError(f"Decision server returned an invalid response: {payload!r}") from error
-    if not isinstance(answer, str):
-        raise RuntimeError(f"Decision server returned a non-string answer: {answer!r}")
-    return answer
+        return _apply_pass(trial_env, actions, pass_name)
+    finally:
+        trial_env.close()
 
 
 def run_inference(
     env,
-    decide: Callable[[str], str],
+    decide: Callable[[str], Union[str, Sequence[str]]],
     benchmark: Optional[str] = None,
     ir_file: Optional[Path] = None,
     max_passes: int = MAX_INFERENCE_PASSES,
     allow_stop: Optional[bool] = None,
+    no_repeat: bool = False,
+    retry_no_effect: bool = False,
 ) -> dict:
     if (benchmark is None) == (ir_file is None):
         raise ValueError("provide exactly one of benchmark or ir_file")
@@ -142,37 +210,58 @@ def run_inference(
 
     for step_number in range(max_passes):
         state = build_state(current_features, start_features, history, "text")
-        next_pass = decide(state)
+        raw_choices = decide(state)
+        ranked = [raw_choices] if isinstance(raw_choices, str) else list(raw_choices)
+        if not ranked:
+            raise ValueError("Model returned no choices")
+
+        index = 0
+        previous_pass = history[-1][0] if history else None
+        reranked_no_repeat = False
+        if no_repeat and previous_pass is not None and ranked[0] == previous_pass and len(ranked) > 1:
+            index = 1
+            reranked_no_repeat = True
+
+        next_pass = ranked[index]
+        _validate_choice(next_pass, allow_stop)
         if next_pass == STOP:
-            if allow_stop is False:
-                raise ValueError("Model selected 'stop' when allow_stop is disabled")
             stop_reason = "model_stop"
             print(f"Model chose stop after {len(steps)} pass(es).", file=sys.stderr, flush=True)
             break
-        if next_pass not in PASSES:
-            raise ValueError(f"Model selected unknown pass {next_pass!r}")
 
-        action = compilergym_action(next_pass)
-        if action not in actions:
-            raise ValueError(
-                f"Model selected {next_pass!r}, but CompilerGym has no action {action!r}"
-            )
         before_count = current_features["TotalInsts"]
-        _, _, done, info = env.step(actions[action])
-        if done:
-            raise RuntimeError(
-                f"CompilerGym ended the episode after {next_pass!r}: {info}"
-            )
-        current_features = read_features(env.observation)
+        retried_from = None
+        if retry_no_effect and index + 1 < len(ranked):
+            trial_features = _try_pass_on_fork(env, actions, next_pass)
+            if trial_features == current_features:
+                retried_from = next_pass
+                next_pass = ranked[index + 1]
+                _validate_choice(next_pass, allow_stop)
+                if next_pass == STOP:
+                    stop_reason = "model_stop"
+                    print(
+                        f"Pass {retried_from!r} had no AutoPhase effect; "
+                        f"model chose 2nd choice stop after {len(steps)} pass(es).",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    break
+
+        current_features = _apply_pass(env, actions, next_pass)
         after_count = current_features["TotalInsts"]
         history.append((next_pass, before_count, after_count))
-        steps.append({
+        step_entry = {
             "step": step_number + 1,
             "pass": next_pass,
             "instruction_count_before": before_count,
             "instruction_count_after": after_count,
             "instruction_delta": after_count - before_count,
-        })
+        }
+        if reranked_no_repeat:
+            step_entry["reranked_no_repeat"] = True
+        if retried_from is not None:
+            step_entry["retried_no_effect_from"] = retried_from
+        steps.append(step_entry)
         print(
             f"[{step_number + 1}/{max_passes}] {next_pass}: "
             f"{before_count} -> {after_count} instructions",
@@ -205,7 +294,12 @@ def main() -> int:
     args = parse_args()
     import compiler_gym
 
-    decide = lambda state: request_decision(
+    requester = (
+        request_decision_ranked
+        if (args.no_repeat or args.retry_no_effect)
+        else request_decision
+    )
+    decide = lambda state: requester(
         args.decision_url, state, args.request_timeout, allow_stop=args.allow_stop
     )
     with compiler_gym.make("llvm-v0") as env:
@@ -216,6 +310,8 @@ def main() -> int:
             ir_file=args.ir_file,
             max_passes=args.max_passes,
             allow_stop=args.allow_stop,
+            no_repeat=args.no_repeat,
+            retry_no_effect=args.retry_no_effect,
         )
     print(json.dumps(result, indent=2), flush=True)
     return 0
