@@ -133,6 +133,73 @@ Docker: build there with
 `apptainer build train.sif docker-daemon://decisionphase:train`, or push the
 image to a registry and pull it.
 
+## Running decision-model inference
+
+Inference uses both environments above: the GPU-side server loads the saved
+decision checkpoint with Unsloth, while the Python 3.8 driver applies passes
+and reads CompilerGym's LLVM 10 AutoPhase features. Start the server in one
+terminal, substituting the path to the saved `decision_model` directory:
+
+```sh
+docker compose run --rm --service-ports train \
+    python training/serve_decision.py \
+    --checkpoint /workspace/data/models/decision/decision_model
+```
+
+In another terminal, with the Python 3.8 environment from `scripts/setup.sh`
+active, run on either a CompilerGym benchmark or a local LLVM `.ll` file:
+
+```sh
+source .venv/bin/activate
+python eval/run_decision_model.py --benchmark benchmark://npb-v0/1
+# Or: python eval/run_decision_model.py --ir-file /path/to/program.ll
+```
+
+The driver builds each prompt with the same state formatter used for training,
+asks the model for its next pass, applies it in CompilerGym, and refreshes the
+features. It stops when the model chooses `stop` or after 30 passes. The JSON
+result includes the applied sequence, starting/`-Oz`/final instruction counts,
+and CompilerGym OverOz. The inference endpoint is published on localhost port
+8765; keep it running while the driver runs. Set `HF_TOKEN` if the checkpoint's
+base model requires Hugging Face access.
+
+For a held-out split, `eval/evaluate_decision_model.py` runs each unique program
+once, writes resumable per-program JSONL results, and reports mean OverOz by
+dataset. On Great Lakes, create a Python 3.8 environment for CompilerGym and
+submit the GPU job:
+
+```sh
+MODEL_VENV=/home/$USER/venvs/decisionphase
+SETUP=/scratch/engin_root/$USER/decisionphase/uv-bootstrap
+$MODEL_VENV/bin/python -m venv "$SETUP"
+"$SETUP/bin/python" -m pip install uv==0.13.12
+"$SETUP/bin/uv" python install 3.8
+"$SETUP/bin/uv" venv --python 3.8 /scratch/engin_root/$USER/decisionphase/compiler-gym-venv
+"$SETUP/bin/uv" pip install \
+    --python /scratch/engin_root/$USER/decisionphase/compiler-gym-venv/bin/python \
+    "pip<24.1" "setuptools==65.5.0" "wheel==0.38.4"
+/scratch/engin_root/$USER/decisionphase/compiler-gym-venv/bin/python -m pip install \
+    --no-build-isolation --no-use-pep517 "gym==0.21.0"
+/scratch/engin_root/$USER/decisionphase/compiler-gym-venv/bin/python -m pip install \
+    "compiler_gym==0.2.5"
+
+curl -fL -o /scratch/engin_root/$USER/decisionphase/eval-data.zip \
+    https://github.com/shrujaya/decisionphase/releases/download/data-v3/decisionphase-fe4ef04-decision-splits-llvm10.zip
+mkdir -p /scratch/engin_root/$USER/decisionphase/eval-data
+unzip -p /scratch/engin_root/$USER/decisionphase/eval-data.zip \
+    decision-llvm10/test.jsonl \
+    > /scratch/engin_root/$USER/decisionphase/eval-data/test.jsonl
+sbatch --export=ALL,\
+EVAL_PROGRAMS=/scratch/engin_root/$USER/decisionphase/eval-data/test.jsonl,\
+EVAL_COMPILER_GYM_VENV=/scratch/engin_root/$USER/decisionphase/compiler-gym-venv,\
+EVAL_OUTPUT=/scratch/engin_root/$USER/decisionphase/eval-data/decision-model-results.jsonl \
+    eval/evaluate_decision_model.sbatch
+```
+
+The job defaults to the checkpoint at
+`llm-compiler-7b-llvm10-50pct/decision_model`; override it with
+`EVAL_CHECKPOINT` if needed. Set `EVAL_OUTPUT` to place the results elsewhere.
+
 ## Extracting AutoPhase features
 
 Run the combined exporter and feature extractor with:
