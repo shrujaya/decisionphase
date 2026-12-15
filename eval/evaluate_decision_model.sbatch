@@ -14,12 +14,15 @@ set -euo pipefail
 
 cd "$SLURM_SUBMIT_DIR"
 
-checkpoint="${EVAL_CHECKPOINT:-$SLURM_SUBMIT_DIR/llm-compiler-7b-llvm10-50pct/decision_model}"
+checkpoint="${EVAL_CHECKPOINT:-$SLURM_SUBMIT_DIR/models/llm-compiler-7b-llvm10-50pct/decision_model}"
 programs="${EVAL_PROGRAMS:?Set EVAL_PROGRAMS to the held-out split test.jsonl path}"
 output="${EVAL_OUTPUT:-$SLURM_SUBMIT_DIR/data/eval/llm-compiler-7b-llvm10-50pct-test.jsonl}"
 summary="${EVAL_SUMMARY:-${output%.jsonl}.summary.json}"
 model_venv="${EVAL_MODEL_VENV:-/home/$USER/venvs/decisionphase}"
 compiler_gym_venv="${EVAL_COMPILER_GYM_VENV:?Set EVAL_COMPILER_GYM_VENV to a Python 3.8 environment with CompilerGym 0.2.5}"
+port="${EVAL_PORT:-$((18000 + (${SLURM_JOB_ID:-0} % 10000)))}"
+no_stop="${EVAL_NO_STOP:-0}"
+max_passes="${EVAL_MAX_PASSES:-}"
 
 if [[ ! -d "$checkpoint" ]]; then
     echo "Decision checkpoint not found: $checkpoint" >&2
@@ -41,9 +44,31 @@ fi
 mkdir -p "$(dirname "$output")" "$(dirname "$summary")"
 nvidia-smi
 
+serve_args=(--checkpoint "$checkpoint" --host 127.0.0.1 --port "$port")
+eval_args=(
+    --programs "$programs"
+    --out "$output"
+    --summary "$summary"
+    --decision-url "http://127.0.0.1:${port}/predict"
+)
+case "${no_stop,,}" in
+    1|true|yes)
+        serve_args+=(--no-stop)
+        eval_args+=(--no-stop)
+        ;;
+    0|false|no|"")
+        ;;
+    *)
+        echo "EVAL_NO_STOP must be 0/1 or false/true, got: $no_stop" >&2
+        exit 2
+        ;;
+esac
+if [[ -n "$max_passes" ]]; then
+    eval_args+=(--max-passes "$max_passes")
+fi
+
 server_log="${output%.jsonl}.server.log"
-"$model_venv/bin/python" -u training/serve_decision.py \
-    --checkpoint "$checkpoint" --host 127.0.0.1 \
+"$model_venv/bin/python" -u training/serve_decision.py "${serve_args[@]}" \
     >"$server_log" 2>&1 &
 server_pid=$!
 cleanup() {
@@ -55,7 +80,7 @@ trap cleanup EXIT
 ready=0
 for _ in $(seq 1 360); do
     if "$model_venv/bin/python" -c \
-        'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8765/health", timeout=2)' \
+        "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/health', timeout=2)" \
         >/dev/null 2>&1; then
         ready=1
         break
@@ -71,6 +96,4 @@ if [[ "$ready" != 1 ]]; then
     exit 1
 fi
 
-"$compiler_gym_venv/bin/python" -u eval/evaluate_decision_model.py \
-    --programs "$programs" --out "$output" --summary "$summary" \
-    --decision-url http://127.0.0.1:8765/predict
+"$compiler_gym_venv/bin/python" -u eval/evaluate_decision_model.py "${eval_args[@]}"

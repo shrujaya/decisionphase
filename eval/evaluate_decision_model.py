@@ -19,7 +19,12 @@ REPO_ROOT = SCRIPT_DIR.parent
 sys.path.insert(0, str(REPO_ROOT / "dataset"))
 sys.path.insert(0, str(SCRIPT_DIR))
 
-from run_decision_model import request_decision, run_inference  # noqa: E402
+from run_decision_model import (  # noqa: E402
+    MAX_INFERENCE_PASSES,
+    add_stop_arguments,
+    request_decision,
+    run_inference,
+)
 
 
 def parse_args() -> argparse.Namespace:
@@ -34,6 +39,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--request-timeout", type=float, default=300.0)
     parser.add_argument("--max-programs", type=int,
                         help="Optional limit for a smoke run; default evaluates the full split")
+    parser.add_argument("--max-passes", type=int, default=MAX_INFERENCE_PASSES,
+                        help=f"Stop after this many passes (maximum {MAX_INFERENCE_PASSES})")
+    add_stop_arguments(parser)
     args = parser.parse_args()
     args.programs = args.programs.expanduser().resolve()
     args.out = args.out.expanduser().resolve()
@@ -47,6 +55,8 @@ def parse_args() -> argparse.Namespace:
         parser.error("--request-timeout must be positive")
     if args.max_programs is not None and args.max_programs < 1:
         parser.error("--max-programs must be at least 1")
+    if not 1 <= args.max_passes <= MAX_INFERENCE_PASSES:
+        parser.error(f"--max-passes must be between 1 and {MAX_INFERENCE_PASSES}")
     return args
 
 
@@ -192,9 +202,14 @@ def main() -> int:
                     result = run_inference(
                         env,
                         lambda state: request_decision(
-                            args.decision_url, state, args.request_timeout
+                            args.decision_url,
+                            state,
+                            args.request_timeout,
+                            allow_stop=args.allow_stop,
                         ),
                         benchmark=program,
+                        max_passes=args.max_passes,
+                        allow_stop=args.allow_stop,
                     )
                 except (RuntimeError, ValueError, OSError, urllib.error.URLError) as error:
                     result = {"program": program, "error": f"{type(error).__name__}: {error}"}
@@ -218,6 +233,8 @@ def main() -> int:
         "checkpoint_split": str(args.programs),
         "programs_requested": len(programs),
         "results_jsonl": str(args.out),
+        "max_passes": args.max_passes,
+        **({"allow_stop": args.allow_stop} if args.allow_stop is not None else {}),
     })
     args.summary.parent.mkdir(parents=True, exist_ok=True)
     args.summary.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")

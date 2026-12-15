@@ -28,13 +28,17 @@ def parse_args() -> argparse.Namespace:
                         help="Bind address inside the container (default: 0.0.0.0)")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--max-seq-length", type=int, default=4096)
+    parser.add_argument("--no-stop", action="store_true",
+                        help="Disallow the 'stop' option by default so the model always picks a pass")
     return parser.parse_args()
 
 
 class DecisionHandler(BaseHTTPRequestHandler):
     model = None
     tokenizer = None
-    questions = build_questions()
+    questions_with_stop = build_questions(allow_stop=True)
+    questions_without_stop = build_questions(allow_stop=False)
+    default_allow_stop = True
 
     def _send_json(self, status: int, payload: dict) -> None:
         body = json.dumps(payload).encode("utf-8")
@@ -48,7 +52,7 @@ class DecisionHandler(BaseHTTPRequestHandler):
         if self.path != "/health":
             self._send_json(404, {"error": "not found"})
             return
-        self._send_json(200, {"status": "ready"})
+        self._send_json(200, {"status": "ready", "allow_stop": self.default_allow_stop})
 
     def do_POST(self) -> None:
         if self.path != "/predict":
@@ -62,18 +66,25 @@ class DecisionHandler(BaseHTTPRequestHandler):
             state = payload["state"]
             if not isinstance(state, str) or not state:
                 raise ValueError("'state' must be a non-empty string")
+            allow_stop = payload.get("allow_stop", self.default_allow_stop)
+            if not isinstance(allow_stop, bool):
+                raise ValueError("'allow_stop' must be a boolean")
         except (KeyError, TypeError, ValueError, UnicodeDecodeError) as error:
             self._send_json(400, {"error": str(error)})
             return
 
+        questions = self.questions_with_stop if allow_stop else self.questions_without_stop
         try:
             from unsloth import FastDecisionModel
 
             prediction = FastDecisionModel.predict(
-                self.model, self.tokenizer, state, self.questions
+                self.model, self.tokenizer, state, questions
             )
             answer = prediction["next_pass"]["answer"]
-            if not isinstance(answer, str) or (answer not in PASSES and answer != STOP):
+            allowed = isinstance(answer, str) and (
+                answer in PASSES or (allow_stop and answer == STOP)
+            )
+            if not allowed:
                 raise ValueError(f"model returned an unknown next pass: {answer!r}")
         except Exception as error:  # noqa: BLE001 - return a logged inference failure, not a bad action
             traceback.print_exc(file=sys.stderr)
@@ -112,9 +123,14 @@ def main() -> int:
     model, tokenizer = FastDecisionModel.from_pretrained(str(checkpoint), **model_kwargs)
     DecisionHandler.model = FastDecisionModel.for_inference(model)
     DecisionHandler.tokenizer = tokenizer
+    DecisionHandler.default_allow_stop = not args.no_stop
 
     server = HTTPServer((args.host, args.port), DecisionHandler)
-    print(f"Decision model ready at http://{args.host}:{args.port}", flush=True)
+    print(
+        f"Decision model ready at http://{args.host}:{args.port} "
+        f"(allow_stop={DecisionHandler.default_allow_stop})",
+        flush=True,
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:

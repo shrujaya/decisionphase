@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -13,7 +15,12 @@ sys.path.insert(0, str(EVAL_DIR))
 
 from build_rows import FEATURE_NAMES
 from pass_map import compilergym_action
-from run_decision_model import MAX_INFERENCE_PASSES, run_inference
+from run_decision_model import (
+    MAX_INFERENCE_PASSES,
+    parse_args,
+    request_decision,
+    run_inference,
+)
 
 
 class FeatureObservation(list):
@@ -97,3 +104,61 @@ def test_requires_exactly_one_program_source():
             benchmark="benchmark://toy-v0/program",
             ir_file=Path("toy.ll"),
         )
+
+
+def test_disallows_stop_when_allow_stop_is_false():
+    with pytest.raises(ValueError, match="allow_stop is disabled"):
+        run_inference(
+            FakeEnv(),
+            lambda state: "stop",
+            benchmark="benchmark://toy-v0/program",
+            allow_stop=False,
+        )
+
+
+def test_request_decision_includes_allow_stop_only_when_specified():
+    captured = []
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"answer": "mem2reg"}'
+
+    def fake_urlopen(req, timeout):
+        captured.append(json.loads(req.data.decode("utf-8")))
+        return FakeResponse()
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        assert request_decision("http://127.0.0.1:8765/predict", "state", 10.0) == "mem2reg"
+        assert (
+            request_decision("http://127.0.0.1:8765/predict", "state", 10.0, allow_stop=False)
+            == "mem2reg"
+        )
+        assert (
+            request_decision("http://127.0.0.1:8765/predict", "state", 10.0, allow_stop=True)
+            == "mem2reg"
+        )
+
+    assert captured == [
+        {"state": "state"},
+        {"state": "state", "allow_stop": False},
+        {"state": "state", "allow_stop": True},
+    ]
+
+
+def test_parse_args_stop_flags(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["run_decision_model.py", "--benchmark", "benchmark://npb-v0/1"])
+    assert parse_args().allow_stop is None
+    monkeypatch.setattr(
+        sys, "argv", ["run_decision_model.py", "--benchmark", "benchmark://npb-v0/1", "--no-stop"]
+    )
+    assert parse_args().allow_stop is False
+    monkeypatch.setattr(
+        sys, "argv", ["run_decision_model.py", "--benchmark", "benchmark://npb-v0/1", "--allow-stop"]
+    )
+    assert parse_args().allow_stop is True

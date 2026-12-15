@@ -12,7 +12,7 @@ EVAL_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(EVAL_DIR.parent / "dataset"))
 sys.path.insert(0, str(EVAL_DIR))
 
-from evaluate_decision_model import load_programs, summarize  # noqa: E402
+from evaluate_decision_model import load_programs, parse_args, summarize  # noqa: E402
 
 
 def test_load_programs_deduplicates_benchmark_rows_and_honors_limit(tmp_path):
@@ -77,3 +77,36 @@ def test_summary_reports_equal_program_and_dataset_averages():
     assert summary["datasets"]["blas-v0"]["mean_over_oz_percent"] == pytest.approx(0)
     assert summary["datasets"]["npb-v0"]["programs"] == 1
     assert summary["datasets"]["npb-v0"]["stopped_by_model"] == 1
+
+
+def test_parse_args_stop_and_max_passes(tmp_path, monkeypatch):
+    programs = tmp_path / "test.jsonl"
+    programs.write_text('{"program":"benchmark://blas-v0/1"}\n', encoding="utf-8")
+    out = tmp_path / "out.jsonl"
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["evaluate_decision_model.py", "--programs", str(programs), "--out", str(out)],
+    )
+    default_args = parse_args()
+    assert default_args.allow_stop is None
+    assert default_args.max_passes == 30
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "evaluate_decision_model.py",
+            "--programs",
+            str(programs),
+            "--out",
+            str(out),
+            "--no-stop",
+            "--max-passes",
+            "15",
+        ],
+    )
+    custom_args = parse_args()
+    assert custom_args.allow_stop is False
+    assert custom_args.max_passes == 15

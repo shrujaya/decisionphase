@@ -123,17 +123,21 @@ OPCODE_GROUPS = [
 ]
 
 
-def build_questions() -> dict:
-    """The one question every row asks: next_pass, with 76 options (75 passes + stop)."""
+def build_questions(allow_stop: bool = True) -> dict:
+    """The one question every row asks: next_pass, with 75 passes plus optional stop."""
     criteria = dict(PASSES)
-    criteria[STOP] = "stop optimizing, no pass is likely to help"
+    if allow_stop:
+        criteria[STOP] = "stop optimizing, no pass is likely to help"
+        instructions = (
+            "What should happen next: apply one of these passes, "
+            "or stop because no further pass is likely to help?"
+        )
+    else:
+        instructions = "What should happen next: apply one of these passes?"
     return {
         "next_pass": {
             "type": "choice",
-            "instructions": (
-                "What should happen next: apply one of these passes, "
-                "or stop because no further pass is likely to help?"
-            ),
+            "instructions": instructions,
             "criteria": criteria,
         }
     }

@@ -29,6 +29,25 @@ def read_features(observation) -> dict:
     return to_feature_dict(raw)
 
 
+def add_stop_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add mutually exclusive --no-stop / --allow-stop flags (default: server setting)."""
+    stop_group = parser.add_mutually_exclusive_group()
+    stop_group.add_argument(
+        "--no-stop",
+        dest="allow_stop",
+        action="store_false",
+        default=None,
+        help="Disallow the 'stop' option so the model picks an optimization pass",
+    )
+    stop_group.add_argument(
+        "--allow-stop",
+        dest="allow_stop",
+        action="store_true",
+        default=None,
+        help="Allow the 'stop' option (overrides a server started with --no-stop)",
+    )
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
@@ -40,6 +59,7 @@ def parse_args() -> argparse.Namespace:
                         help=f"Stop after this many passes (maximum {MAX_INFERENCE_PASSES})")
     parser.add_argument("--request-timeout", type=float, default=300.0,
                         help="Seconds to wait for each model decision")
+    add_stop_arguments(parser)
     args = parser.parse_args()
     if not 1 <= args.max_passes <= MAX_INFERENCE_PASSES:
         parser.error(f"--max-passes must be between 1 and {MAX_INFERENCE_PASSES}")
@@ -52,8 +72,16 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def request_decision(url: str, state: str, timeout: float) -> str:
-    body = json.dumps({"state": state}).encode("utf-8")
+def request_decision(
+    url: str,
+    state: str,
+    timeout: float,
+    allow_stop: Optional[bool] = None,
+) -> str:
+    payload_dict: dict = {"state": state}
+    if allow_stop is not None:
+        payload_dict["allow_stop"] = allow_stop
+    body = json.dumps(payload_dict).encode("utf-8")
     request = urllib.request.Request(
         url,
         data=body,
@@ -83,6 +111,7 @@ def run_inference(
     benchmark: Optional[str] = None,
     ir_file: Optional[Path] = None,
     max_passes: int = MAX_INFERENCE_PASSES,
+    allow_stop: Optional[bool] = None,
 ) -> dict:
     if (benchmark is None) == (ir_file is None):
         raise ValueError("provide exactly one of benchmark or ir_file")
@@ -115,6 +144,8 @@ def run_inference(
         state = build_state(current_features, start_features, history, "text")
         next_pass = decide(state)
         if next_pass == STOP:
+            if allow_stop is False:
+                raise ValueError("Model selected 'stop' when allow_stop is disabled")
             stop_reason = "model_stop"
             print(f"Model chose stop after {len(steps)} pass(es).", file=sys.stderr, flush=True)
             break
@@ -175,7 +206,7 @@ def main() -> int:
     import compiler_gym
 
     decide = lambda state: request_decision(
-        args.decision_url, state, args.request_timeout
+        args.decision_url, state, args.request_timeout, allow_stop=args.allow_stop
     )
     with compiler_gym.make("llvm-v0") as env:
         result = run_inference(
@@ -184,6 +215,7 @@ def main() -> int:
             benchmark=args.benchmark,
             ir_file=args.ir_file,
             max_passes=args.max_passes,
+            allow_stop=args.allow_stop,
         )
     print(json.dumps(result, indent=2), flush=True)
     return 0
