@@ -1,0 +1,38 @@
+{
+  "base_model": "unsloth/Qwen2.5-7B-Instruct",
+  "train_source_rows": 32731,
+  "validation_source_rows": 8119,
+  "test_source_rows": 8352,
+  "train_decision_records": 32731,
+  "validation_decision_records": 8119,
+  "test_decision_records": 8352,
+  "epochs": 1.0,
+  "batch_size_per_gpu": 1,
+  "gradient_accumulation_steps": 8,
+  "effective_batch_size_per_gpu": 8,
+  "lora_rank": 16,
+  "learning_rate": 0.0002,
+  "head_learning_rate": 0.0001,
+  "max_seq_length": 4096,
+  "baseline_test": {
+    "accuracy": 0.05914750957854406,
+    "ece": 0.04534494284046653,
+    "record_accuracy": 0.05914750957854406
+  },
+  "validation_calibration": {
+    "accuracy": 0.24362606232294617,
+    "ece": 0.01486552551284126,
+    "loss": 2.891251117443341,
+    "record_accuracy": 0.24362606232294617
+  },
+  "final_test": {
+    "accuracy": 0.23946360153256704,
+    "ece": 0.01717070253722912,
+    "record_accuracy": 0.23946360153256704
+  },
+  "train_runtime_seconds": 4.9983,
+  "global_steps": 4092,
+  "gpu": "NVIDIA A100 80GB PCIe MIG 3g.40gb",
+  "output_dir": "/gpfs/accounts/cse583f26_class_root/cse583f26_class/mpranavm/decisionphase/models/Qwen2.5-7B-Instruct-llvm10-50pct/decision_model",
+  "wall_time_minutes": 165.21
+}

@@ -1,5 +1,12 @@
 # DecisionPhase: integration, data pipeline and Docker notes
 
+> These are notes from December 8, when we first put the pipeline together. They
+> describe the data-v1 dataset, which picked programs by their LLVM 17 score, and
+> the branches and next steps from that time. Since then we moved the scoring to
+> LLVM 10, dropped passes with no effect, trained two models and evaluated them.
+> For how things work now, see the [README](../README.md) and
+> [usage.md](usage.md).
+
 This branch (`combined`) brings everyone's work together and finishes two
 to-do items from the project doc:
 
@@ -15,7 +22,7 @@ why, how it was tested, and what is still open, for whoever works on it next.
 You need Docker with NVIDIA GPU support: Docker Desktop with WSL 2 on Windows,
 or the NVIDIA Container Toolkit on Linux. Generated data is not in Git. Either
 download the prebuilt data (see "Prebuilt data" in the
-[README](../README.md#prebuilt-data)) and unzip it into
+[usage.md](usage.md#prebuilt-data)) and unzip it into
 `data/compiler_r1/`, or rebuild it, which takes about 35 minutes on 8 CPU
 cores:
 

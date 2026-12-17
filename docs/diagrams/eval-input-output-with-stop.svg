@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 1016" width="1400" height="1016" font-family="Inter, Helvetica, Arial, sans-serif">
+<defs><marker id="a" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1 L11 6 L1 11 Z" fill="#3A3A38"/></marker></defs>
+<rect width="1400" height="1016" fill="#fff"/>
+<rect x="20" y="20" width="300" height="722" rx="22" fill="#E3D7E8" stroke="#B8A3C4" stroke-width="1.5"/>
+<text x="170" y="54" font-size="20" font-weight="700" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Build the Input</text>
+<g transform="translate(151 72) scale(1)"><path d="M0 4 Q0 0 4 0 H26 L38 12 V46 Q38 50 34 50 H4 Q0 50 0 46 Z" fill="#fff" stroke="#5B7FBF" stroke-width="2.4"/><path d="M26 0 V12 H38" fill="none" stroke="#5B7FBF" stroke-width="2.4"/><path d="M8 22 H30 M8 30 H30 M8 38 H22" stroke="#5B7FBF" stroke-width="2.4"/></g>
+<text x="170" y="143" font-size="16" font-weight="600" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Test program (.ll)</text>
+<path d="M170 152 V196" fill="none" stroke="#3A3A38" stroke-width="1.9" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="88.0" y="162" width="164" height="21" rx="4" fill="#E3D7E8"/>
+<text x="170" y="177" font-size="15" font-weight="500" fill="#55534E" text-anchor="middle" xml:space="preserve">Load in CompilerGym</text>
+<rect x="64" y="200" width="232" height="172" rx="10" fill="#DCE8FB" stroke="#7F9CCB" stroke-width="1.5"/>
+<text x="180" y="226" font-size="17" font-weight="700" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Current program</text>
+<text x="180" y="248" font-size="15" font-weight="400" fill="#55534E" text-anchor="middle" xml:space="preserve">56 AutoPhase features</text>
+<text x="180" y="276" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">60 instructions</text>
+<text x="180" y="299" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">11 basic blocks</text>
+<text x="180" y="322" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">5 load, 10 phi, 10 br</text>
+<text x="180" y="345" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">...</text>
+<rect x="64" y="398" width="232" height="138" rx="10" fill="#FFF1CC" stroke="#D8B656" stroke-width="1.5"/>
+<text x="180" y="424" font-size="17" font-weight="700" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Passes so far</text>
+<text x="112" y="453" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="start" font-family="Menlo, Consolas, monospace" xml:space="preserve">1. gvn-hoist</text>
+<text x="112" y="478" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="start" font-family="Menlo, Consolas, monospace" xml:space="preserve">2. loop-deletion</text>
+<text x="112" y="503" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="start" font-family="Menlo, Consolas, monospace" xml:space="preserve">3. newgvn</text>
+<path d="M180 536 V598" fill="none" stroke="#3A3A38" stroke-width="1.9" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="126.0" y="557" width="108" height="21" rx="4" fill="#E3D7E8"/>
+<text x="180" y="572" font-size="15" font-weight="500" fill="#55534E" text-anchor="middle" xml:space="preserve">Write as text</text>
+<rect x="64" y="602" width="232" height="62" rx="10" fill="#D8E8D3" stroke="#8DB183" stroke-width="1.5"/>
+<text x="180" y="628" font-size="17" font-weight="700" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">State</text>
+<text x="180" y="650" font-size="15" font-weight="400" fill="#55534E" text-anchor="middle" xml:space="preserve">features + pass history</text>
+<text x="170" y="706" font-size="15" font-weight="500" fill="#55534E" text-anchor="middle" xml:space="preserve">Example: blas-v0/116</text>
+<text x="170" y="727" font-size="15" font-weight="400" fill="#55534E" text-anchor="middle" xml:space="preserve">after 3 passes</text>
+<path d="M296 286 H308 V620 H300" fill="none" stroke="#3A3A38" stroke-width="1.9" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M372 58 V30 Q372 20 382 20 H1370 Q1380 20 1380 30 V58 Z" fill="#DCE8FB" stroke="#7F9CCB" stroke-width="1.5"/>
+<path d="M372 58 H1380 V296 Q1380 306 1370 306 H382 Q372 306 372 296 Z" fill="#D8E8D3" stroke="#8DB183" stroke-width="1.5"/>
+<text x="876.0" y="46" font-size="20" font-weight="700" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Input</text>
+<text x="394" y="88" font-size="16.5" font-weight="400" fill="#1C1C1A" text-anchor="start" xml:space="preserve"><tspan font-weight="700">State: </tspan><tspan font-weight="400">Task: choose the next LLVM optimization pass to reduce instruction count.</tspan></text>
+<text x="394" y="115" font-size="16.5" font-weight="400" fill="#1C1C1A" text-anchor="start" xml:space="preserve"><tspan font-weight="400">Size: </tspan><tspan font-weight="700">60 instructions</tspan><tspan font-weight="400"> (was 59, +1), 11 basic blocks (was 9, +2), 2 functions. Memory: 5 load, 4 getelementptr. ...</tspan></text>
+<text x="394" y="142" font-size="16.5" font-weight="400" fill="#1C1C1A" text-anchor="start" xml:space="preserve"><tspan font-weight="700">3 passes applied so far.</tspan><tspan font-weight="400"> Instruction count 59 -&gt; 60 (+2%).</tspan></text>
+<text x="394" y="169" font-size="16.5" font-weight="400" fill="#1C1C1A" text-anchor="start" xml:space="preserve"><tspan font-weight="400">1. gvn-hoist: 59 -&gt; 58 (-1)    2. loop-deletion: 58 -&gt; 62 (+4)    3. newgvn: 62 -&gt; 60 (-2)</tspan></text>
+<path d="M394 186 H1358" stroke="#8DB183" stroke-width="1.3"/>
+<text x="394" y="213" font-size="16.5" font-weight="400" fill="#1C1C1A" text-anchor="start" xml:space="preserve"><tspan font-weight="700">Question: </tspan><tspan font-weight="400">What should happen next: apply one of these passes, or stop because no further pass is</tspan></text>
+<text x="394" y="238" font-size="16.5" font-weight="400" fill="#1C1C1A" text-anchor="start" xml:space="preserve">likely to help?</text>
+<text x="394" y="270" font-size="16.5" font-weight="400" fill="#1C1C1A" text-anchor="start" xml:space="preserve"><tspan font-weight="700">76 options: </tspan><tspan font-weight="700">adce</tspan><tspan font-weight="400"> (aggressive dead code elimination), </tspan><tspan font-weight="700">gvn</tspan><tspan font-weight="400"> (global value numbering), ... , </tspan><tspan font-weight="700">stop</tspan><tspan font-weight="400"> (stop optimizing)</tspan></text>
+<text x="394" y="293" font-size="14" font-weight="400" fill="#55534E" text-anchor="start" xml:space="preserve">75 passes and stop, each with a short description</text>
+<path d="M296 650 H346 V166 H368" fill="none" stroke="#3A3A38" stroke-width="1.9" stroke-linejoin="round" stroke-dasharray="8 6" marker-end="url(#a)"/>
+<rect x="372" y="344" width="232" height="398" rx="22" fill="#E3D7E8" stroke="#B8A3C4" stroke-width="1.5"/>
+<path d="M488 306 V340" fill="none" stroke="#3A3A38" stroke-width="1.9" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="488" y="380" font-size="20" font-weight="700" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Decision Model</text>
+<path d="M448 412 L488 424 L528 436" stroke="#8C7A99" stroke-width="1.3" fill="none"/>
+<path d="M448 412 L488 448 L528 436" stroke="#8C7A99" stroke-width="1.3" fill="none"/>
+<path d="M448 436 L488 424 L528 436" stroke="#8C7A99" stroke-width="1.3" fill="none"/>
+<path d="M448 436 L488 448 L528 436" stroke="#8C7A99" stroke-width="1.3" fill="none"/>
+<path d="M448 460 L488 424 L528 436" stroke="#8C7A99" stroke-width="1.3" fill="none"/>
+<path d="M448 460 L488 448 L528 436" stroke="#8C7A99" stroke-width="1.3" fill="none"/>
+<circle cx="448" cy="412" r="7" fill="#DCE8FB" stroke="#7F9CCB" stroke-width="1.8"/>
+<circle cx="448" cy="436" r="7" fill="#DCE8FB" stroke="#7F9CCB" stroke-width="1.8"/>
+<circle cx="448" cy="460" r="7" fill="#DCE8FB" stroke="#7F9CCB" stroke-width="1.8"/>
+<circle cx="488" cy="424" r="7" fill="#DCE8FB" stroke="#7F9CCB" stroke-width="1.8"/>
+<circle cx="488" cy="448" r="7" fill="#DCE8FB" stroke="#7F9CCB" stroke-width="1.8"/>
+<circle cx="528" cy="436" r="7" fill="#DCE8FB" stroke="#7F9CCB" stroke-width="1.8"/>
+<rect x="390" y="486" width="196" height="96" rx="10" fill="#DCE8FB" stroke="#7F9CCB" stroke-width="1.5"/>
+<text x="488" y="512" font-size="16" font-weight="700" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Fine-tuned 7B model</text>
+<text x="488" y="538" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">llm-compiler-7b</text>
+<text x="488" y="560" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">or Qwen2.5-7B</text>
+<path d="M488 582 V618" fill="none" stroke="#3A3A38" stroke-width="1.9" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="390" y="622" width="196" height="92" rx="10" fill="#DCE8FB" stroke="#7F9CCB" stroke-width="1.5"/>
+<text x="488" y="648" font-size="16" font-weight="700" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Decision head</text>
+<text x="488" y="673" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">gives each option</text>
+<text x="488" y="694" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">a probability</text>
+<path d="M644 382 V354 Q644 344 654 344 H924 Q934 344 934 354 V382 Z" fill="#DCE8FB" stroke="#7F9CCB" stroke-width="1.5"/>
+<path d="M644 382 H934 V732 Q934 742 924 742 H654 Q644 742 644 732 Z" fill="#D8E8D3" stroke="#8DB183" stroke-width="1.5"/>
+<text x="789.0" y="370" font-size="20" font-weight="700" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Output</text>
+<text x="662" y="412" font-size="15" font-weight="500" fill="#55534E" text-anchor="start" xml:space="preserve">Answer</text>
+<rect x="662" y="422" width="254" height="40" rx="8" fill="#FFF1CC" stroke="#D8B656" stroke-width="1.5"/>
+<text x="789.0" y="448" font-size="18" font-weight="700" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">jump-threading</text>
+<text x="662" y="494" font-size="14.5" font-weight="500" fill="#55534E" text-anchor="start" xml:space="preserve">All options, ranked by probability</text>
+<text x="662" y="522" font-size="15" font-weight="600" fill="#1C1C1A" text-anchor="start" xml:space="preserve">jump-threading</text>
+<text x="916" y="522" font-size="15" font-weight="600" fill="#1C1C1A" text-anchor="end" xml:space="preserve">0.41</text>
+<rect x="662" y="529" width="254" height="8" rx="4" fill="#fff" opacity="0.75"/><rect x="662" y="529" width="104.9" height="8" rx="4" fill="#5E8F52"/>
+<text x="662" y="564" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="start" xml:space="preserve">simplifycfg</text>
+<text x="916" y="564" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="end" xml:space="preserve">0.19</text>
+<rect x="662" y="571" width="254" height="8" rx="4" fill="#fff" opacity="0.75"/><rect x="662" y="571" width="49.4" height="8" rx="4" fill="#5E8F52"/>
+<text x="662" y="606" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="start" xml:space="preserve">instcombine</text>
+<text x="916" y="606" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="end" xml:space="preserve">0.11</text>
+<rect x="662" y="613" width="254" height="8" rx="4" fill="#fff" opacity="0.75"/><rect x="662" y="613" width="28.1" height="8" rx="4" fill="#5E8F52"/>
+<text x="662" y="646" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="start" xml:space="preserve">...</text>
+<text x="662" y="678" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="start" xml:space="preserve">stop</text>
+<text x="916" y="678" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="end" xml:space="preserve">0.04</text>
+<rect x="662" y="685" width="254" height="8" rx="4" fill="#fff" opacity="0.75"/><rect x="662" y="685" width="10.5" height="8" rx="4" fill="#5E8F52"/>
+<text x="662" y="718" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="start" xml:space="preserve">...</text>
+<path d="M586 668 H624 V560 H640" fill="none" stroke="#3A3A38" stroke-width="1.9" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="974" y="344" width="406" height="398" rx="22" fill="#E3D7E8" stroke="#B8A3C4" stroke-width="1.5"/>
+<text x="1290" y="380" font-size="20" font-weight="700" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Pass Loop</text>
+<path d="M934 440 H1002" fill="none" stroke="#3A3A38" stroke-width="1.9" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M1096 388 L1186 440 L1096 492 L1006 440 Z" fill="#DCE8FB" stroke="#7F9CCB" stroke-width="1.5"/>
+<text x="1096" y="436.0" font-size="16" font-weight="600" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Answer is</text>
+<text x="1096" y="456.0" font-size="16" font-weight="600" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">stop?</text>
+<path d="M1096 492 V536" fill="none" stroke="#3A3A38" stroke-width="1.9" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="1079.0" y="504" width="34" height="21" rx="4" fill="#E3D7E8"/>
+<text x="1096" y="519" font-size="15" font-weight="500" fill="#55534E" text-anchor="middle" xml:space="preserve">No</text>
+<rect x="1006" y="540" width="180" height="62" rx="10" fill="#DCE8FB" stroke="#7F9CCB" stroke-width="1.5"/>
+<text x="1096" y="566" font-size="16" font-weight="700" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Apply the pass</text>
+<text x="1096" y="588" font-size="15" font-weight="400" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">in CompilerGym</text>
+<path d="M1096 602 V624" fill="none" stroke="#3A3A38" stroke-width="1.9" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M1096 628 L1186 680 L1096 732 L1006 680 Z" fill="#DCE8FB" stroke="#7F9CCB" stroke-width="1.5"/>
+<text x="1096" y="676.0" font-size="16" font-weight="600" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">30 passes</text>
+<text x="1096" y="696.0" font-size="16" font-weight="600" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">applied?</text>
+<rect x="1248" y="650" width="112" height="60" rx="10" fill="#FFF1CC" stroke="#D8B656" stroke-width="1.5"/>
+<text x="1304" y="686" font-size="17" font-weight="700" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Finished</text>
+<path d="M1186 440 H1304 V646" fill="none" stroke="#3A3A38" stroke-width="1.9" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="1218.0" y="430" width="40" height="21" rx="4" fill="#E3D7E8"/>
+<text x="1238" y="445" font-size="15" font-weight="500" fill="#55534E" text-anchor="middle" xml:space="preserve">Yes</text>
+<path d="M1186 680 H1244" fill="none" stroke="#3A3A38" stroke-width="1.9" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="1195.0" y="670" width="36" height="21" rx="4" fill="#E3D7E8"/>
+<text x="1213" y="685" font-size="15" font-weight="500" fill="#55534E" text-anchor="middle" xml:space="preserve">Yes</text>
+<path d="M1096 732 V784 H42 V286 H60" fill="none" stroke="#3A3A38" stroke-width="1.9" stroke-linejoin="round" stroke-dasharray="8 6" marker-end="url(#a)"/>
+<path d="M42 467 H60" fill="none" stroke="#3A3A38" stroke-width="1.9" stroke-linejoin="round" stroke-dasharray="8 6" marker-end="url(#a)"/>
+<rect x="1079.0" y="749" width="34" height="21" rx="4" fill="#fff"/>
+<text x="1096" y="764" font-size="15" font-weight="500" fill="#55534E" text-anchor="middle" xml:space="preserve">No</text>
+<rect x="461.0" y="774" width="478" height="21" rx="4" fill="#fff"/>
+<text x="700" y="789" font-size="15" font-weight="500" fill="#55534E" text-anchor="middle" xml:space="preserve">Ask again with the new features and the pass added to the history</text>
+<rect x="20" y="856" width="1360" height="140" rx="20" fill="#FDE5CD" stroke="#E0A86F" stroke-width="1.5"/>
+<path d="M1304 710 V818 H170 V852" fill="none" stroke="#3A3A38" stroke-width="1.9" stroke-linejoin="round" marker-end="url(#a)"/>
+<circle cx="150" cy="888" r="4.5" fill="#B8742A"/><path d="M164 888 H196" stroke="#B8742A" stroke-width="5" stroke-linecap="round"/>
+<circle cx="150" cy="905" r="4.5" fill="#B8742A"/><path d="M164 905 H196" stroke="#B8742A" stroke-width="5" stroke-linecap="round"/>
+<circle cx="150" cy="922" r="4.5" fill="#B8742A"/><path d="M164 922 H196" stroke="#B8742A" stroke-width="5" stroke-linecap="round"/>
+<text x="170" y="954" font-size="17" font-weight="600" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Pass sequence</text>
+<text x="170" y="976" font-size="14.5" font-weight="400" fill="#55534E" text-anchor="middle" xml:space="preserve">the passes it applied</text>
+<path d="M300 900 H346 V890 L370 907 L346 924 V914 H300 Z" fill="#7DB45A"/>
+<g transform="translate(481 880) scale(1)"><path d="M0 4 Q0 0 4 0 H26 L38 12 V46 Q38 50 34 50 H4 Q0 50 0 46 Z" fill="#fff" stroke="#B8742A" stroke-width="2.4"/><path d="M26 0 V12 H38" fill="none" stroke="#B8742A" stroke-width="2.4"/><path d="M8 22 H30 M8 30 H30 M8 38 H22" stroke="#B8742A" stroke-width="2.4"/></g>
+<text x="500" y="954" font-size="17" font-weight="600" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Optimized program</text>
+<text x="500" y="976" font-size="14.5" font-weight="400" fill="#55534E" text-anchor="middle" xml:space="preserve">final instruction count</text>
+<path d="M630 900 H676 V890 L700 907 L676 924 V914 H630 Z" fill="#7DB45A"/>
+<g stroke="#B8742A" stroke-width="3" fill="none" stroke-linecap="round"><path d="M830 882 V928 M814 930 H846 M802 890 H858"/><path d="M790 910 L802 890 L814 910 Q802 920 790 910 Z" fill="#fff"/><path d="M846 910 L858 890 L870 910 Q858 920 846 910 Z" fill="#fff"/></g>
+<text x="830" y="954" font-size="17" font-weight="600" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">Compare with -Oz</text>
+<text x="830" y="976" font-size="14.5" font-weight="400" fill="#55534E" text-anchor="middle" xml:space="preserve">same starting program</text>
+<path d="M952 900 H998 V890 L1022 907 L998 924 V914 H952 Z" fill="#7DB45A"/>
+<rect x="1180" y="912" width="12" height="18" rx="2" fill="#B8742A"/>
+<rect x="1198" y="898" width="12" height="32" rx="2" fill="#B8742A"/>
+<rect x="1216" y="882" width="12" height="48" rx="2" fill="#B8742A"/>
+<text x="1206" y="954" font-size="17" font-weight="700" fill="#1C1C1A" text-anchor="middle" xml:space="preserve">OverOz</text>
+<text x="1206" y="976" font-size="14.5" font-weight="400" fill="#55534E" text-anchor="middle" xml:space="preserve">(-Oz count - final count) / -Oz count</text>
+</svg>

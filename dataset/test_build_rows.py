@@ -22,6 +22,14 @@ def test_76_options():
     assert len(PASSES) == 75 and len(options) == 76 and options[-1] == "stop"
 
 
+def test_questions_without_stop():
+    question = build_questions(allow_stop=False)["next_pass"]
+    options = list(question["criteria"])
+    assert len(options) == 75
+    assert "stop" not in question["criteria"]
+    assert "stop" not in question["instructions"].lower()
+
+
 def test_feature_adapter():
     as_list = list(range(56))
     as_dict = dict(zip(FEATURE_NAMES, as_list))
