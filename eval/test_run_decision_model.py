@@ -20,6 +20,7 @@ from run_decision_model import (
     MAX_INFERENCE_PASSES,
     parse_args,
     request_decision,
+    request_decision_details,
     request_decision_ranked,
     run_inference,
 )
@@ -56,6 +57,7 @@ class FakeEnv:
             "IrInstructionCount": self.count,
             "IrInstructionCountOz": self.oz_count,
             "Autophase": FeatureObservation(features),
+            "Ir": f"define i32 @f() {{\n  ; insts={self.count}\n  ret i32 0\n}}\n",
         }
 
     def reset(self, benchmark=None):
@@ -295,3 +297,92 @@ def test_request_decision_ranked_reads_ranking_and_falls_back():
             "mem2reg", "instcombine", "stop"
         ]
         assert request_decision_ranked("http://127.0.0.1:8765/predict", "s", 10.0) == ["mem2reg"]
+
+
+def test_min_stop_confidence_rejects_low_confidence_stop_and_accepts_high():
+    env = FakeEnv()
+    decisions = iter((
+        {"ranked": ["stop", "mem2reg"], "probabilities": {"stop": 0.35, "mem2reg": 0.25}},
+        {"ranked": ["stop", "instcombine"], "probabilities": {"stop": 0.65, "instcombine": 0.10}},
+    ))
+    result = run_inference(
+        env,
+        lambda state: next(decisions),
+        benchmark="benchmark://toy-v0/program",
+        min_stop_confidence=0.50,
+    )
+
+    assert result["passes"] == ["mem2reg"]
+    assert result["stop_reason"] == "model_stop"
+    assert result["steps"][0]["rejected_stop_confidence"] == pytest.approx(0.35)
+
+
+def test_min_stop_confidence_skips_low_confidence_stop_after_retry_no_effect():
+    env = FakeEnv(no_effect_passes=("dce",))
+    decisions = iter((
+        {
+            "ranked": ["dce", "stop", "mem2reg"],
+            "probabilities": {"dce": 0.40, "stop": 0.30, "mem2reg": 0.20},
+        },
+        {
+            "ranked": ["stop", "instcombine"],
+            "probabilities": {"stop": 0.70, "instcombine": 0.15},
+        },
+    ))
+    result = run_inference(
+        env,
+        lambda state: next(decisions),
+        benchmark="benchmark://toy-v0/program",
+        retry_no_effect=True,
+        min_stop_confidence=0.50,
+    )
+
+    assert result["passes"] == ["mem2reg"]
+    assert result["stop_reason"] == "model_stop"
+    assert result["steps"][0]["retried_no_effect_from"] == "dce"
+    assert result["steps"][0]["rejected_stop_confidence"] == pytest.approx(0.30)
+
+
+def test_request_decision_details_and_min_stop_confidence_flag(monkeypatch):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"answer": "stop", "ranked": ["stop", "mem2reg"], "probabilities": {"stop": 0.4, "mem2reg": 0.3}}'
+
+    with patch("urllib.request.urlopen", return_value=FakeResponse()):
+        details = request_decision_details("http://127.0.0.1:8765/predict", "s", 10.0)
+        assert details["ranked"] == ["stop", "mem2reg"]
+        assert details["probabilities"] == {"stop": 0.4, "mem2reg": 0.3}
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_decision_model.py",
+            "--benchmark",
+            "benchmark://npb-v0/1",
+            "--min-stop-confidence",
+            "0.45",
+        ],
+    )
+    assert parse_args().min_stop_confidence == pytest.approx(0.45)
+
+
+def test_capture_ir_records_start_and_final_ir():
+    env = FakeEnv()
+    answers = iter(("mem2reg", "instcombine", "stop"))
+    result = run_inference(
+        env,
+        lambda state: next(answers),
+        benchmark="benchmark://toy-v0/program",
+        capture_ir=True,
+    )
+
+    assert "insts=5" in result["start_ir"]
+    assert "insts=3" in result["final_ir"]
+    assert result["start_ir"] != result["final_ir"]

@@ -94,6 +94,7 @@ def test_parse_args_stop_and_max_passes(tmp_path, monkeypatch):
     assert default_args.max_passes == 30
     assert default_args.no_repeat is False
     assert default_args.retry_no_effect is False
+    assert default_args.min_stop_confidence is None
 
     monkeypatch.setattr(
         sys,
@@ -107,6 +108,8 @@ def test_parse_args_stop_and_max_passes(tmp_path, monkeypatch):
             "--no-stop",
             "--no-repeat",
             "--retry-no-effect",
+            "--min-stop-confidence",
+            "0.55",
             "--max-passes",
             "15",
         ],
@@ -116,3 +119,4 @@ def test_parse_args_stop_and_max_passes(tmp_path, monkeypatch):
     assert custom_args.max_passes == 15
     assert custom_args.no_repeat is True
     assert custom_args.retry_no_effect is True
+    assert custom_args.min_stop_confidence == pytest.approx(0.55)

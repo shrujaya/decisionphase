@@ -32,6 +32,7 @@ port="${EVAL_PORT:-$((18000 + (${SLURM_JOB_ID:-0} % 10000)))}"
 no_stop="${EVAL_NO_STOP:-0}"
 no_repeat="${EVAL_NO_REPEAT:-0}"
 retry_no_effect="${EVAL_RETRY_NO_EFFECT:-0}"
+min_stop_confidence="${EVAL_MIN_STOP_CONFIDENCE:-}"
 max_passes="${EVAL_MAX_PASSES:-}"
 
 if [[ ! -d "$checkpoint" ]]; then
@@ -100,6 +101,9 @@ if is_truthy "$no_repeat"; then
 fi
 if is_truthy "$retry_no_effect"; then
     eval_args+=(--retry-no-effect)
+fi
+if [[ -n "$min_stop_confidence" ]]; then
+    eval_args+=(--min-stop-confidence "$min_stop_confidence")
 fi
 if [[ -n "$max_passes" ]]; then
     eval_args+=(--max-passes "$max_passes")

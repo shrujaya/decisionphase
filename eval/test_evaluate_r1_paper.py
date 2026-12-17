@@ -121,6 +121,8 @@ def test_parse_args_r1_paper_flags(tmp_path, monkeypatch):
             "--no-stop",
             "--no-repeat",
             "--retry-no-effect",
+            "--min-stop-confidence",
+            "0.6",
             "--max-passes",
             "20",
             "--source",
@@ -131,5 +133,6 @@ def test_parse_args_r1_paper_flags(tmp_path, monkeypatch):
     assert args.allow_stop is False
     assert args.no_repeat is True
     assert args.retry_no_effect is True
+    assert args.min_stop_confidence == pytest.approx(0.6)
     assert args.max_passes == 20
     assert args.source == "compilergym"

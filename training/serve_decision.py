@@ -87,13 +87,18 @@ class DecisionHandler(BaseHTTPRequestHandler):
             if not allowed:
                 raise ValueError(f"model returned an unknown next pass: {answer!r}")
             probabilities = prediction["next_pass"].get("probabilities") or {answer: 1.0}
+            clean_probs = {
+                option: float(score)
+                for option, score in probabilities.items()
+                if isinstance(option, str)
+                and (option in PASSES or (allow_stop and option == STOP))
+            }
             ranked = [
                 option
                 for option, _ in sorted(
-                    probabilities.items(),
-                    key=lambda item: (-float(item[1]), item[0] != answer, item[0]),
+                    clean_probs.items(),
+                    key=lambda item: (-item[1], item[0] != answer, item[0]),
                 )
-                if isinstance(option, str) and (option in PASSES or (allow_stop and option == STOP))
             ]
             if not ranked or ranked[0] != answer:
                 ranked = [answer] + [option for option in ranked if option != answer]
@@ -101,7 +106,7 @@ class DecisionHandler(BaseHTTPRequestHandler):
             traceback.print_exc(file=sys.stderr)
             self._send_json(500, {"error": f"{type(error).__name__}: {error}"})
             return
-        self._send_json(200, {"answer": answer, "ranked": ranked})
+        self._send_json(200, {"answer": answer, "ranked": ranked, "probabilities": clean_probs})
 
     def log_message(self, format: str, *args) -> None:
         print(f"inference server: {format % args}", file=sys.stderr, flush=True)

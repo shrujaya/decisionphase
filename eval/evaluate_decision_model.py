@@ -23,8 +23,9 @@ from run_decision_model import (  # noqa: E402
     MAX_INFERENCE_PASSES,
     add_inference_options,
     request_decision,
-    request_decision_ranked,
+    request_decision_details,
     run_inference,
+    validate_inference_options,
 )
 
 
@@ -50,12 +51,11 @@ def parse_args() -> argparse.Namespace:
         args.summary = args.summary.expanduser().resolve()
     if not args.programs.is_file():
         parser.error(f"Programs split not found: {args.programs}")
+    validate_inference_options(parser, args)
     if args.request_timeout <= 0:
         parser.error("--request-timeout must be positive")
     if args.max_programs is not None and args.max_programs < 1:
         parser.error("--max-programs must be at least 1")
-    if not 1 <= args.max_passes <= MAX_INFERENCE_PASSES:
-        parser.error(f"--max-passes must be between 1 and {MAX_INFERENCE_PASSES}")
     return args
 
 
@@ -194,8 +194,8 @@ def main() -> int:
         import compiler_gym
 
         requester = (
-            request_decision_ranked
-            if (args.no_repeat or args.retry_no_effect)
+            request_decision_details
+            if (args.no_repeat or args.retry_no_effect or args.min_stop_confidence is not None)
             else request_decision
         )
         with compiler_gym.make("llvm-v0") as env:
@@ -216,6 +216,7 @@ def main() -> int:
                         allow_stop=args.allow_stop,
                         no_repeat=args.no_repeat,
                         retry_no_effect=args.retry_no_effect,
+                        min_stop_confidence=args.min_stop_confidence,
                     )
                 except (RuntimeError, ValueError, OSError, urllib.error.URLError) as error:
                     result = {"program": program, "error": f"{type(error).__name__}: {error}"}
@@ -242,6 +243,8 @@ def main() -> int:
         "max_passes": args.max_passes,
         "no_repeat": args.no_repeat,
         "retry_no_effect": args.retry_no_effect,
+        **({"min_stop_confidence": args.min_stop_confidence}
+           if args.min_stop_confidence is not None else {}),
         **({"allow_stop": args.allow_stop} if args.allow_stop is not None else {}),
     })
     args.summary.parent.mkdir(parents=True, exist_ok=True)

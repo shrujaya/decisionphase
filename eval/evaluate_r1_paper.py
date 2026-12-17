@@ -26,8 +26,9 @@ from run_decision_model import (  # noqa: E402
     MAX_INFERENCE_PASSES,
     add_inference_options,
     request_decision,
-    request_decision_ranked,
+    request_decision_details,
     run_inference,
+    validate_inference_options,
 )
 from score_r1_method import DEFAULT_OPT, r1_over_oz  # noqa: E402
 from score_sequences import (  # noqa: E402
@@ -75,12 +76,11 @@ def parse_args() -> argparse.Namespace:
         args.summary = args.out.with_suffix(".summary.json")
     else:
         args.summary = args.summary.expanduser().resolve()
+    validate_inference_options(parser, args)
     if args.request_timeout <= 0:
         parser.error("--request-timeout must be positive")
     if args.max_programs is not None and args.max_programs < 1:
         parser.error("--max-programs must be at least 1")
-    if not 1 <= args.max_passes <= MAX_INFERENCE_PASSES:
-        parser.error(f"--max-passes must be between 1 and {MAX_INFERENCE_PASSES}")
     if args.score_r1_method and args.source != SOURCE_LLVMIR:
         parser.error("--score-r1-method requires --source llvmir")
     if args.score_r1_method and not args.r1_opt.is_file():
@@ -105,6 +105,7 @@ def score_entry(
     r1_opt: Optional[Path] = None,
     no_repeat: bool = False,
     retry_no_effect: bool = False,
+    min_stop_confidence: Optional[float] = None,
 ) -> dict:
     """Run inference on one 335-program entry, catching per-program errors."""
     meta = {
@@ -128,6 +129,7 @@ def score_entry(
                     allow_stop=allow_stop,
                     no_repeat=no_repeat,
                     retry_no_effect=retry_no_effect,
+                    min_stop_confidence=min_stop_confidence,
                 )
             except (RuntimeError, ValueError, OSError) as error:
                 if not fallback_compilergym:
@@ -141,6 +143,7 @@ def score_entry(
                     allow_stop=allow_stop,
                     no_repeat=no_repeat,
                     retry_no_effect=retry_no_effect,
+                    min_stop_confidence=min_stop_confidence,
                 )
                 meta["source_fallback"] = SOURCE_COMPILERGYM
                 meta["llvmir_error"] = f"{type(error).__name__}: {error}"
@@ -153,6 +156,7 @@ def score_entry(
                 allow_stop=allow_stop,
                 no_repeat=no_repeat,
                 retry_no_effect=retry_no_effect,
+                min_stop_confidence=min_stop_confidence,
             )
     except (RuntimeError, ValueError, OSError, urllib.error.URLError) as error:
         return {**meta, "error": f"{type(error).__name__}: {error}"}
@@ -295,8 +299,8 @@ def main() -> int:
 
         r1_opt = args.r1_opt if args.score_r1_method else None
         requester = (
-            request_decision_ranked
-            if (args.no_repeat or args.retry_no_effect)
+            request_decision_details
+            if (args.no_repeat or args.retry_no_effect or args.min_stop_confidence is not None)
             else request_decision
         )
         decide = lambda state: requester(
@@ -317,6 +321,7 @@ def main() -> int:
                     r1_opt=r1_opt,
                     no_repeat=args.no_repeat,
                     retry_no_effect=args.retry_no_effect,
+                    min_stop_confidence=args.min_stop_confidence,
                 )
                 results[entry["filename"]] = record
                 append_result(args.out, record)
@@ -343,6 +348,8 @@ def main() -> int:
         "max_passes": args.max_passes,
         "no_repeat": args.no_repeat,
         "retry_no_effect": args.retry_no_effect,
+        **({"min_stop_confidence": args.min_stop_confidence}
+           if args.min_stop_confidence is not None else {}),
         **({"allow_stop": args.allow_stop} if args.allow_stop is not None else {}),
     })
     args.summary.parent.mkdir(parents=True, exist_ok=True)
