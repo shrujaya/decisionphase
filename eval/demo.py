@@ -112,9 +112,14 @@ def discover_examples(examples_dir: Path = EXAMPLES_DIR) -> List[Path]:
     )
 
 
+def normalize_executable_path(path: Path) -> Path:
+    """Make an executable path absolute without dereferencing venv python symlinks."""
+    return Path(os.path.abspath(str(path.expanduser())))
+
+
 def find_clang(explicit: Optional[Path] = None) -> Path:
     if explicit is not None:
-        resolved = explicit.expanduser().resolve()
+        resolved = normalize_executable_path(explicit)
         if not resolved.is_file():
             raise FileNotFoundError(f"clang binary not found: {resolved}")
         return resolved
@@ -760,7 +765,7 @@ def main() -> int:
         return run_with_url(args.decision_url)
 
     with ManagedModelServer(
-        model_python=args.model_python.expanduser().resolve(),
+        model_python=normalize_executable_path(args.model_python),
         checkpoint=args.checkpoint.expanduser().resolve(),
         port=args.server_port,
         timeout=args.server_timeout,

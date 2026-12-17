@@ -1,0 +1,79 @@
+{
+  "compiler": "CompilerGym llvm-v0 (LLVM 10)",
+  "scoring": "OverOz = (IrInstructionCountOz - final IrInstructionCount) / IrInstructionCountOz",
+  "successfully_scored": 1746,
+  "failed_programs": 0,
+  "mean_over_oz": -0.0319417966110975,
+  "mean_over_oz_percent": -3.19417966110975,
+  "mean_over_oz_percent_equal_dataset": -2.8797037676527157,
+  "mean_passes_applied": 1.72737686139748,
+  "programs_with_zero_passes": 872,
+  "over_oz_outcomes": {
+    "beats_oz": 465,
+    "ties_oz": 896,
+    "worse_than_oz": 385
+  },
+  "datasets": {
+    "blas-v0": {
+      "programs": 11,
+      "mean_over_oz": -0.04026482311845365,
+      "mean_over_oz_percent": -4.026482311845365,
+      "median_over_oz_percent": -3.155818540433925,
+      "mean_passes_applied": 3,
+      "stopped_by_model": 11,
+      "reached_pass_limit": 0
+    },
+    "github-v0": {
+      "programs": 698,
+      "mean_over_oz": -0.003372069405956315,
+      "mean_over_oz_percent": -0.3372069405956315,
+      "median_over_oz_percent": 0.0,
+      "mean_passes_applied": 0.2679083094555874,
+      "stopped_by_model": 698,
+      "reached_pass_limit": 0
+    },
+    "linux-v0": {
+      "programs": 490,
+      "mean_over_oz": -0.014952659562423195,
+      "mean_over_oz_percent": -1.4952659562423194,
+      "median_over_oz_percent": 0.0,
+      "mean_passes_applied": 0.45714285714285713,
+      "stopped_by_model": 490,
+      "reached_pass_limit": 0
+    },
+    "opencv-v0": {
+      "programs": 14,
+      "mean_over_oz": -0.020491230931538245,
+      "mean_over_oz_percent": -2.0491230931538245,
+      "median_over_oz_percent": 0.0,
+      "mean_passes_applied": 2.7857142857142856,
+      "stopped_by_model": 14,
+      "reached_pass_limit": 0
+    },
+    "poj104-v1": {
+      "programs": 495,
+      "mean_over_oz": -0.09146482303968656,
+      "mean_over_oz_percent": -9.146482303968655,
+      "median_over_oz_percent": 0.0,
+      "mean_passes_applied": 4.961616161616162,
+      "stopped_by_model": 495,
+      "reached_pass_limit": 0
+    },
+    "tensorflow-v0": {
+      "programs": 38,
+      "mean_over_oz": -0.002236620001104988,
+      "mean_over_oz_percent": -0.2236620001104988,
+      "median_over_oz_percent": 0.0,
+      "mean_passes_applied": 2.026315789473684,
+      "stopped_by_model": 38,
+      "reached_pass_limit": 0
+    }
+  },
+  "errors": [],
+  "checkpoint_split": "/gpfs/accounts/engin_root/mgawthro/decisionphase/eval-data/test.jsonl",
+  "programs_requested": 1746,
+  "results_jsonl": "/gpfs/accounts/engin_root/mgawthro/decisionphase/eval-data/llm-compiler-7b-llvm10-50pct-test-with-stop-norepeat-retry.jsonl",
+  "max_passes": 30,
+  "no_repeat": true,
+  "retry_no_effect": true
+}
