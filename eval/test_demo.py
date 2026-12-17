@@ -21,6 +21,7 @@ from demo import (  # noqa: E402
     discover_examples,
     format_unified_diff,
     interactive_loop,
+    normalize_executable_path,
     parse_args,
     resolve_example,
     run_once_on_input,
@@ -178,3 +179,14 @@ def test_save_run_outputs_without_captured_ir(tmp_path):
         compiled_ll_path=ll_file,
     )
     assert (save_dir / "before.ll").read_text(encoding="utf-8") == "define void @g() { ret void }\n"
+
+
+def test_normalize_executable_path_preserves_venv_symlink(tmp_path):
+    target = tmp_path / "real_python"
+    target.write_text("#!/bin/sh\n", encoding="utf-8")
+    symlink = tmp_path / "venv" / "bin" / "python"
+    symlink.parent.mkdir(parents=True)
+    symlink.symlink_to(target)
+
+    normalized = normalize_executable_path(symlink.parent / "." / "python")
+    assert normalized == symlink
