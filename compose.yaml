@@ -24,6 +24,8 @@ services:
       target: train
     image: decisionphase:train
     working_dir: /workspace
+    ports:
+      - "127.0.0.1:8765:8765"
     environment:
       # Needed for gated models such as facebook/llm-compiler-7b; set it in your shell or .env.
       - HF_TOKEN
