@@ -112,8 +112,75 @@ class ValidationAccuracy(TrainerCallback):
         self.trainer.log(logs)
 
 
+def uses_wandb(args):
+    return "wandb" in [name.strip() for name in args.report_to.split(",")]
+
+
+def start_wandb(args):
+    """Start the W&B run before the slow setup, so a connection problem shows up in the
+    first minute instead of after loading and the baseline test, and never stops training.
+
+    Transformers' W&B callback reuses a run that is already open. If W&B cannot reach its
+    server, log offline instead (upload later with `wandb sync`); if even that fails, train
+    without W&B.
+    """
+    if not uses_wandb(args):
+        return
+    try:
+        import wandb
+    except Exception as error:  # noqa: BLE001
+        print(f"W&B is not installed, training without it: {error!r}", flush=True)
+        args.report_to = "none"
+        return
+    init_args = {
+        "project": os.environ.get("WANDB_PROJECT"),
+        "name": args.run_name,
+        "config": vars(args),
+    }
+    try:
+        wandb.init(**init_args, settings=wandb.Settings(init_timeout=180))
+        print(f"W&B run: {wandb.run.url}", flush=True)
+        return
+    except Exception as error:  # noqa: BLE001
+        print(f"W&B could not connect, logging offline instead: {error!r}", flush=True)
+    try:
+        wandb.init(**init_args, mode="offline")
+        print(f"W&B offline run saved in {wandb.run.dir}; upload it later with `wandb sync`.", flush=True)
+    except Exception as error:  # noqa: BLE001
+        print(f"W&B could not start offline either, training without it: {error!r}", flush=True)
+        args.report_to = "none"
+
+
+def make_wandb_non_fatal(trainer):
+    """Turn the W&B callback off, instead of crashing the run, if it raises mid-training."""
+    try:
+        from transformers.integrations import WandbCallback
+    except Exception:  # noqa: BLE001
+        return
+    handler = trainer.callback_handler
+    for callback in list(handler.callbacks):
+        if not isinstance(callback, WandbCallback):
+            continue
+        for name in dir(callback):
+            if not name.startswith("on_"):
+                continue
+
+            def guarded(*a, _method=getattr(callback, name), _name=name, _callback=callback, **kw):
+                if getattr(_callback, "_turned_off", False):
+                    return None
+                try:
+                    return _method(*a, **kw)
+                except Exception as error:  # noqa: BLE001 - logging must never stop training
+                    print(f"W&B failed in {_name}, turning it off for this job: {error!r}", flush=True)
+                    _callback._turned_off = True
+                    return None
+
+            setattr(callback, name, guarded)
+
+
 def main():
     args = parse_args()
+    start_wandb(args)
     started = time.time()
     random.seed(args.seed)
     torch.manual_seed(args.seed)
@@ -193,6 +260,7 @@ def main():
         head_learning_rate=args.head_learning_rate,
         args=training_args,
     )
+    make_wandb_non_fatal(trainer)
     if args.eval_every > 0:
         subset = random.Random(args.seed).sample(
             validation_items, min(args.eval_rows, len(validation_items))

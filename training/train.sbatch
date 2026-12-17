@@ -1,14 +1,15 @@
 #!/bin/bash
 #SBATCH --job-name=training
 #SBATCH --account=cse583f26_class
-# RTX 6000 supports the installed CUDA 12.8 PyTorch build; the gpu partition uses V100s.
-#SBATCH --partition=gpu-rtx6000
+# Start on whichever opens first: a 40 GB slice of an A100 or an RTX 6000. Both support the
+# installed CUDA 12.8 PyTorch build; the gpu partition uses V100s, which do not.
+#SBATCH --partition=gpu_mig40,gpu-rtx6000
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
-#SBATCH --gres=gpu:rtx_pro_6000_blackwell:1
-#SBATCH --mem=32G
-# The class account allows 8 hours per job. A full run needs two: submit this again to continue.
+#SBATCH --gres=gpu:1
+#SBATCH --mem=64G
+# The class account allows 8 hours per job. If a run needs longer, submit this again to continue.
 #SBATCH --time=08:00:00
 # Send SIGTERM five minutes before the time limit so Transformers can save a checkpoint.
 #SBATCH --signal=TERM@300
@@ -36,12 +37,18 @@ if [[ -d "/scratch/engin_root/$USER" ]]; then
 else
     scratch_dir="/scratch/cse583f26_class_root/cse583f26_class/$USER/decisionphase"
 fi
-data_dir="${TRAIN_DATA_DIR:-$scratch_dir/decision-llvm10}"
+data_dir="${TRAIN_DATA_DIR:-$scratch_dir/decision-llvm10-50pct}"
 # Named after the base model and the data, so different runs do not overwrite or resume each other.
 model_name="$(basename "${TRAIN_MODEL:-llm-compiler-7b}")"
 data_name="$(basename "$data_dir")"
 output_dir="${TRAIN_OUTPUT_DIR:-$scratch_dir/models/$model_name-${data_name#decision-}}"
 epochs="${TRAIN_EPOCHS:-1}"
+
+# A queued follow-up job has nothing left to do once a run has written its final metrics.
+if [[ -s "$output_dir/metrics.json" ]]; then
+    echo "Training already finished: $output_dir/metrics.json exists. Set a new TRAIN_OUTPUT_DIR to start over."
+    exit 0
+fi
 export HF_HUB_CACHE="${HF_HUB_CACHE:-$scratch_dir/huggingface/hub}"
 export HF_XET_CACHE="${HF_XET_CACHE:-$scratch_dir/huggingface/xet}"
 mkdir -p "$HF_HUB_CACHE" "$HF_XET_CACHE"
