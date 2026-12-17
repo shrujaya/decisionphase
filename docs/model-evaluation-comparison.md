@@ -157,28 +157,28 @@ rate 0.0002; head learning rate 0.0001; and max sequence length 4,096. The
 checkpoint metadata reports an A100 80GB PCIe MIG 3g.40gb GPU for both.
 
 The checkpoint metadata lists wall times of **336.83 minutes** for
-LLM-Compiler-7B and **165.21 minutes** for Qwen. Its separate
-`train_runtime_seconds` field reports 6,940.88 seconds and 4.9983 seconds,
-respectively. The Qwen value is inconsistent with its reported wall time and
-should not be relied on.
+LLM-Compiler-7B and **165.21 minutes** for Qwen, and `train_runtime_seconds` of
+6,940.88 and 4.9983 seconds. These only cover the last Slurm job of each run. A
+run that resumes from a checkpoint starts its timers again, which is why Qwen
+shows 5 seconds of training. Do not use them to compare training time.
 
 ## Interpretation and caveat
 
 Qwen's test-record accuracy is 23.95%, yet it stopped on the first step of
-every rollout. Teacher-forced test accuracy does not guarantee good iterative
-behavior, but this discrepancy is large enough that the Qwen inference and
-decision path should be investigated before interpreting its rollout score as
-its optimization capability.
+every rollout. Good accuracy on single test rows does not guarantee good results
+when the model has to act on its own earlier choices, but we have not found out
+why Qwen stops this early. Its score here is not a measure of how well it picks
+passes. With `stop` taken away it averages -13.53%, still well below
+LLM-Compiler-7B (see
+[all-evaluation-runs-summary.md](all-evaluation-runs-summary.md)).
 
 ## Result files
 
-- LLM-Compiler-7B per-program results:
-  `/scratch/engin_root/mgawthro/decisionphase/eval-data/decision-model-results.jsonl`
-- LLM-Compiler-7B summary:
-  `/scratch/engin_root/mgawthro/decisionphase/eval-data/decision-model-results.summary.json`
-- LLM-Compiler-7B checkpoint metrics: [metrics.json](../models/llm-compiler-7b-llvm10-50pct/metrics.json)
-- Qwen per-program results:
-  `/scratch/engin_root/mgawthro/decisionphase/eval-data/Qwen2.5-7B-Instruct-llvm10-50pct-test.jsonl`
-- Qwen summary:
-  `/scratch/engin_root/mgawthro/decisionphase/eval-data/Qwen2.5-7B-Instruct-llvm10-50pct-test.summary.json`
-- Qwen checkpoint metrics: [metrics.json](../models/Qwen2.5-7B-Instruct-llvm10-50pct/metrics.json)
+- LLM-Compiler-7B:
+  [results](../eval/results/llm-compiler-7b-llvm10-50pct-test.jsonl),
+  [summary](../eval/results/llm-compiler-7b-llvm10-50pct-test.summary.json),
+  [training metrics](../eval/results/llm-compiler-7b-llvm10-50pct.metrics.json)
+- Qwen:
+  [results](../eval/results/Qwen2.5-7B-Instruct-llvm10-50pct-test.jsonl),
+  [summary](../eval/results/Qwen2.5-7B-Instruct-llvm10-50pct-test.summary.json),
+  [training metrics](../eval/results/Qwen2.5-7B-Instruct-llvm10-50pct.metrics.json)

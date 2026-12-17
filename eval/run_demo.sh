@@ -57,7 +57,7 @@ if [[ "$has_decision_url" == "0" ]]; then
         if [[ -z "$checkpoint" ]]; then
             for candidate in \
                 "$repo_root/models/llm-compiler-7b-llvm10-50pct/decision_model" \
-                "$repo_root/models/qwen2.5-coder-7b-llvm10-50pct/decision_model"; do
+                "$repo_root/models/Qwen2.5-7B-Instruct-llvm10-50pct/decision_model"; do
                 if [[ -d "$candidate" ]]; then
                     checkpoint="$candidate"
                     break

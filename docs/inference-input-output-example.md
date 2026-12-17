@@ -1,3 +1,9 @@
+# What the model gets and returns
+
+One step of inference, shortened with `...`. The state is built from the
+program's AutoPhase features and the passes applied so far, and the model ranks
+every option by probability. With `--no-stop`, `stop` is left out of the options.
+
 ## Input
 
 ```json

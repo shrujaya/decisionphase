@@ -1,0 +1,38 @@
+{
+  "base_model": "facebook/llm-compiler-7b",
+  "train_source_rows": 32731,
+  "validation_source_rows": 8119,
+  "test_source_rows": 8352,
+  "train_decision_records": 32731,
+  "validation_decision_records": 8119,
+  "test_decision_records": 8352,
+  "epochs": 1.0,
+  "batch_size_per_gpu": 1,
+  "gradient_accumulation_steps": 8,
+  "effective_batch_size_per_gpu": 8,
+  "lora_rank": 16,
+  "learning_rate": 0.0002,
+  "head_learning_rate": 0.0001,
+  "max_seq_length": 4096,
+  "baseline_test": {
+    "accuracy": 0.00011973180076628352,
+    "ece": 0.014298081622031692,
+    "record_accuracy": 0.00011973180076628352
+  },
+  "validation_calibration": {
+    "accuracy": 0.31900480354723487,
+    "ece": 0.015094368500043824,
+    "loss": 2.4064666148977616,
+    "record_accuracy": 0.31900480354723487
+  },
+  "final_test": {
+    "accuracy": 0.30842911877394635,
+    "ece": 0.010801707495225172,
+    "record_accuracy": 0.30842911877394635
+  },
+  "train_runtime_seconds": 6940.8847,
+  "global_steps": 4092,
+  "gpu": "NVIDIA A100 80GB PCIe MIG 3g.40gb",
+  "output_dir": "/gpfs/accounts/cse583f26_class_root/cse583f26_class/shrujaya/models/llm-compiler-7b-llvm10-50pct/decision_model",
+  "wall_time_minutes": 336.83
+}

@@ -13,8 +13,11 @@ using CompilerGym `llvm-v0`.
   Completed (`1,746 / 1,746` scored, `0` errors; Slurm job `1059701`, elapsed
   `02:41:18`).
 - **Qwen2.5-7B-Instruct (`models/Qwen2.5-7B-Instruct-llvm10-50pct/decision_model`):**
-  In progress (Slurm job `1065687`, `RUNNING`; earlier job `1059702` failed during
-  Hugging Face cache download on `/home` due to disk quota).
+  Completed after this page was written (`1,746 / 1,746` scored, `0` errors). It
+  averaged `-13.5252%` program-weighted and `-8.9077%` equal-dataset, and beat,
+  tied, or scored worse than `-Oz` on `217` / `1,025` / `504` programs. The rest
+  of this page covers LLM-Compiler-7B; see
+  [all-evaluation-runs-summary.md](all-evaluation-runs-summary.md) for Qwen.
 
 **OverOz** is defined as:
 
@@ -131,13 +134,9 @@ classification-head predictions.
 
 ## Result files
 
-- LLM-Compiler-7B (no `stop`) per-program results:
-  [llm-compiler-7b-llvm10-50pct-test-no-stop.jsonl](../data/eval/llm-compiler-7b-llvm10-50pct-test-no-stop.jsonl)
-  (and `/scratch/engin_root/mgawthro/decisionphase/eval-data/llm-compiler-7b-llvm10-50pct-test-no-stop.jsonl`)
-- LLM-Compiler-7B (no `stop`) summary:
-  [llm-compiler-7b-llvm10-50pct-test-no-stop.summary.json](../data/eval/llm-compiler-7b-llvm10-50pct-test-no-stop.summary.json)
-- LLM-Compiler-7B (with `stop`) results & summary:
-  [llm-compiler-7b-llvm10-50pct-test.jsonl](../data/eval/llm-compiler-7b-llvm10-50pct-test.jsonl),
-  [llm-compiler-7b-llvm10-50pct-test.summary.json](../data/eval/llm-compiler-7b-llvm10-50pct-test.summary.json)
-- Qwen2.5-7B-Instruct (no `stop`, running):
-  `/scratch/engin_root/mgawthro/decisionphase/eval-data/Qwen2.5-7B-Instruct-llvm10-50pct-test-no-stop.jsonl`
+- LLM-Compiler-7B (no `stop`):
+  [results](../eval/results/llm-compiler-7b-llvm10-50pct-test-no-stop.jsonl),
+  [summary](../eval/results/llm-compiler-7b-llvm10-50pct-test-no-stop.summary.json)
+- LLM-Compiler-7B (with `stop`):
+  [results](../eval/results/llm-compiler-7b-llvm10-50pct-test.jsonl),
+  [summary](../eval/results/llm-compiler-7b-llvm10-50pct-test.summary.json)

@@ -27,7 +27,7 @@ DEFAULT_COMPILERGYM_CLANG = (
     Path.home() / ".local" / "share" / "compiler_gym" / "llvm-v0" / "bin" / "clang"
 )
 DEFAULT_CHECKPOINT = REPO_ROOT / "models" / "llm-compiler-7b-llvm10-50pct" / "decision_model"
-DEFAULT_MODEL_PYTHON = Path(f"/home/{os.environ.get('USER', 'mgawthro')}/venvs/decisionphase/bin/python")
+DEFAULT_MODEL_PYTHON = Path.home() / "venvs" / "decisionphase" / "bin" / "python"
 C_EXTENSIONS = {".c", ".cc", ".cpp", ".cxx"}
 IR_EXTENSIONS = {".ll", ".bc"}
 

@@ -1,12 +1,13 @@
-# OverOz eval
+# Evaluation
 
-Measures how much smaller than `-Oz` the code gets when passes are applied, on Compiler-R1's
-335 test programs, and compares with Compiler-R1. OverOz = (Oz count - final count) / Oz count,
+Measures how much smaller than `-Oz` the code gets when passes are applied, on our
+1,746 test programs and on Compiler-R1's 335, and compares with Compiler-R1. OverOz = (Oz count - final count) / Oz count,
 in LLVM IR instructions; positive is smaller than `-Oz`. Suite results are averaged per suite,
 then the seven suite averages are averaged (the way Compiler-R1's paper does it).
 
-Status: the scorer (handoff steps 1 and 2) is done and checked against the authors' numbers.
-The model loop, Check A, the results tables and the model runs (steps 3 to 6) are not written yet.
+This page covers the scorer and how we checked it against the authors' numbers. To run a trained
+model, see [Running the trained model](../docs/usage.md#running-the-trained-model). Results are in
+[all-evaluation-runs-summary.md](../docs/all-evaluation-runs-summary.md).
 
 ## Setup
 
@@ -54,6 +55,12 @@ All 335 programs take about 15 seconds on an 8-core laptop.
 | `r1_programs.py` | Downloads, reads and checks the 335 test programs (29/11/12/40/121/32/90 per suite). |
 | `score_sequences.py` | Applies a program's pass sequence in CompilerGym and computes OverOz. `--source` picks CompilerGym's copy of the program or the authors' `.ll` file. |
 | `score_r1_method.py` | Compiler-R1's method: one `opt` call on the IR text, debug calls counted. |
+| `run_decision_model.py` | Runs the trained model on one program: ask for a pass, apply it, repeat. |
+| `evaluate_decision_model.py` | Runs the model on every program in a split file and summarizes OverOz by dataset. |
+| `evaluate_r1_paper.py` | Runs the model on the 335 test programs and summarizes OverOz by suite. |
+| `evaluate_decision_model.sbatch` | Slurm job for either evaluation, including the model server. |
+| `demo.py`, `run_demo.sh`, `demo_examples/` | Demo that compiles a C, C++ or IR file and shows how the model changed it. |
+| `results/` | Results and summaries of the runs we report, and the training metrics of both models. |
 | `test_*.py` | Tests; the CompilerGym ones run in the data image. |
 
 ## Checking the scorer with the authors' sequences
@@ -94,12 +101,12 @@ Compiler-R1's paper scores its model with the same function (`get_overOz` in
 This is from reading their code and reproducing their numbers; their bundled `opt` and counter
 binaries were not run.
 
-## Open decisions for the team
+## Choices we made
 
-- **Program source:** use the authors' `.ll` files for all suites (proposed), with what for
-  the two opencv files that do not load (CompilerGym's copy, or count as failed)?
-- **Which score to report:** proposed main score is CompilerGym without debug calls, the
-  same counting our features and labels use. Report the Compiler-R1-method score next to it
-  only for comparison with the paper, and say why npb differs.
-- The two loop rules marked TEAM DECISION in the handoff (passes that change nothing, and
-  the 30-pass limit) are still open.
+- **Program source:** the model runs on the 335 programs use the authors' `.ll` files for every
+  suite. The two opencv files that do not load count as 0.
+- **Which score to report:** CompilerGym without debug calls, the same counting our features and
+  labels use. The score from Compiler-R1's method is only there to compare with the paper.
+- **Passes that change nothing** stay in the model's pass history and count toward the 30-pass
+  limit. The training data leaves them out, so this is one way evaluation differs from training.
+  `--retry-no-effect` tries the model's second choice instead.
